@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Server bog'liqliklari va testlari
         working-directory: server
         run: |
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Web (React + Vite) typecheck va build
         working-directory: web
         run: |
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: React Native (Expo) TypeScript tekshiruvi
         working-directory: react-native
         run: |
@@ -66,8 +66,6 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
       - name: Versiya mosligini tekshirish
         id: ver
@@ -105,7 +103,7 @@ jobs:
           name: pulselink-${{ steps.ver.outputs.name }}
           path: dist/pulselink-${{ steps.ver.outputs.name }}.apk
 
-      - name: GitHub Release yaratish
+      - name: GitHub Actions Release
         if: steps.ver.outputs.is_release == 'true'
         uses: softprops/action-gh-release@v2
         with:

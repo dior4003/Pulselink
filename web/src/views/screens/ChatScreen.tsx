@@ -227,12 +227,14 @@ export const ChatScreen: React.FC = () => {
             <div key={m.id} className={`msg-row ${mine ? 'mine' : 'theirs'}`}>
               <div className="msg-bubble">
                 {m.type === 'image' && mediaSrc && (
-                  <img className="msg-img" src={mediaSrc} alt="Media" />
+                  <a href={mediaSrc} target="_blank" rel="noreferrer" className="msg-img-link">
+                    <img className="msg-img" src={mediaSrc} alt={m.text || 'Rasm'} loading="lazy" />
+                  </a>
                 )}
                 {m.type === 'audio' && mediaSrc && (
                   <div className="audio-msg">
-                    <audio controls src={mediaSrc} style={{ width: 220, height: 34 }} />
-                    {m.text && <div style={{ fontSize: 11, opacity: 0.85, marginTop: 3 }}>{m.text}</div>}
+                    <audio controls src={mediaSrc} style={{ width: 215, height: 32 }} />
+                    {m.text && <div style={{ fontSize: 10.5, opacity: 0.8, marginTop: 2 }}>{m.text}</div>}
                   </div>
                 )}
                 {m.type === 'file' && mediaSrc && (
@@ -240,9 +242,13 @@ export const ChatScreen: React.FC = () => {
                     href={mediaSrc}
                     target="_blank"
                     rel="noreferrer"
-                    style={{ color: mine ? '#fff' : 'var(--primary)', fontWeight: 600 }}
+                    className={`file-card ${mine ? 'mine' : ''}`}
                   >
-                    📎 {m.text || 'Faylni ochish'}
+                    <span className="file-card-icon">📄</span>
+                    <span className="file-card-meta">
+                      <b>{m.text || 'Fayl'}</b>
+                      <small>Yuklab olish / Ochish</small>
+                    </span>
                   </a>
                 )}
                 {m.text && m.type !== 'file' && m.type !== 'audio' && <div>{m.text}</div>}

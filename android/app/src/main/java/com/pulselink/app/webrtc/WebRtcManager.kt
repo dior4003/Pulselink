@@ -108,11 +108,13 @@ class WebRtcManager(
                 addServer(cfg.urls, cfg.username, cfg.credential)
                 // If only TLS TURN (turns:...:443) is supplied, add plain UDP/TCP fallbacks for mobile networks
                 val lower = cfg.urls.lowercase()
-                if (lower.startsWith("turns:") && lower.contains("relay.metered.ca")) {
-                    val host = cfg.urls.substringAfter("turns:").substringBefore(":").substringBefore("?")
-                    addServer("turn:$host:80", cfg.username, cfg.credential)
+                if ((lower.startsWith("turns:") || lower.startsWith("turn:")) && lower.contains("relay.metered.ca")) {
+                    val host = cfg.urls.substringAfter("://").substringAfter("turns:").substringAfter("turn:").substringBefore(":").substringBefore("?")
+                    addServer("turn:$host:443?transport=tcp", cfg.username, cfg.credential)
+                    addServer("turns:$host:443?transport=tcp", cfg.username, cfg.credential)
                     addServer("turn:$host:80?transport=tcp", cfg.username, cfg.credential)
                     addServer("turn:$host:443", cfg.username, cfg.credential)
+                    addServer("turn:$host:80", cfg.username, cfg.credential)
                 }
             }
         } else {
@@ -122,7 +124,7 @@ class WebRtcManager(
         return result
     }
 
-    fun createPeerConnection(customIceServers: List<IceServerConfig> = emptyList()) {
+    fun createPeerConnection(customIceServers: List<IceServerConfig> = emptyList(), relayOnly: Boolean = false) {
         runCatching {
             peerConnection?.close()
             peerConnection = null
@@ -131,12 +133,13 @@ class WebRtcManager(
         synchronized(pendingIce) { pendingIce.clear() }
 
         val iceServers = buildIceServers(customIceServers)
-        onLog("RTC ICE count=${iceServers.size}")
+        onLog("RTC ICE=${iceServers.size} relayOnly=$relayOnly")
         notifyState("connecting")
 
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            iceTransportsType = PeerConnection.IceTransportsType.ALL
+            iceTransportsType = if (relayOnly) PeerConnection.IceTransportsType.RELAY else PeerConnection.IceTransportsType.ALL
+            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.ENABLED
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
@@ -144,7 +147,9 @@ class WebRtcManager(
 
         peerConnection = factory.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate) {
-                onLog("RTC local ICE: ${candidate.sdpMid ?: "null"}")
+                val typ = Regex("typ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
+                val proto = Regex("candidate:\S+ \d+ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
+                onLog("ICE out: $typ/$proto")
                 runCatching { onIceCandidate(candidate) }
             }
 
@@ -284,8 +289,10 @@ class WebRtcManager(
                 return
             }
         }
+        val typ = Regex("typ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
+        val proto = Regex("candidate:\S+ \d+ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
         val ok = runCatching { peerConnection?.addIceCandidate(candidate) ?: false }.getOrDefault(false)
-        if (!ok) onLog("addIce fail: ${candidate.sdpMid ?: "null"}")
+        onLog(if (ok) "ICE in: $typ/$proto" else "ICE in FAIL: $typ/$proto")
     }
 
     private fun flushPendingIce() {

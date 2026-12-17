@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var isDarkTheme by remember { mutableStateOf(session.darkTheme) }
             var isDevMode by remember { mutableStateOf(session.devMode) }
+            var notifMessages by remember { mutableStateOf(session.notifMessages) }
+            var notifCalls by remember { mutableStateOf(session.notifCalls) }
+            var notifSound by remember { mutableStateOf(session.notifSound) }
+            var showPeerProfile by remember { mutableStateOf(false) }
             var serverUrl by remember { mutableStateOf(session.serverUrl) }
             val api = remember { ApiClient(serverUrl).apply { token = session.token } }
             val scope = rememberCoroutineScope()
@@ -72,7 +76,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.1.5") }
+            var serverVersion by remember { mutableStateOf("2.1.7") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var devLogs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -97,7 +101,7 @@ class MainActivity : ComponentActivity() {
             var remoteRenderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
 
             fun addDevLog(line: String) {
-                devLogs = (listOf(line) + devLogs).take(30)
+                devLogs = (listOf(line) + devLogs).take(40)
             }
 
             fun refreshConfig(checkVersion: Boolean = false) {
@@ -108,9 +112,9 @@ class MainActivity : ComponentActivity() {
                         iceServers = cfg.iceServers
                         serverVersion = cfg.version
                         addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.1.5") {
-                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.5)"
-                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.5")
+                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.1.7") {
+                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.7)"
+                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.7")
                             android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }.onFailure { err ->
@@ -312,9 +316,9 @@ class MainActivity : ComponentActivity() {
                     iceServers = cfg.iceServers
                     serverVersion = cfg.version
                     addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                    if (cfg.version.isNotBlank() && cfg.version != "2.1.5") {
-                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.5)"
-                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.5")
+                    if (cfg.version.isNotBlank() && cfg.version != "2.1.7") {
+                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.7)"
+                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.7")
                         android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }.onFailure { err ->
@@ -339,7 +343,7 @@ class MainActivity : ComponentActivity() {
 
             PulseLinkTheme(darkTheme = isDarkTheme) {
                 BackHandler(
-                    enabled = activeCallPeer != null || incomingCaller != null || activePeer != null
+                    enabled = activeCallPeer != null || incomingCaller != null || showPeerProfile || activePeer != null
                 ) {
                     when {
                         activeCallPeer != null -> {
@@ -354,6 +358,9 @@ class MainActivity : ComponentActivity() {
                             signalingRef[0]?.send("call:reject", JSONObject().put("callId", incomingCallId))
                             incomingCaller = null
                             incomingCallId = null
+                        }
+                        showPeerProfile -> {
+                            showPeerProfile = false
                         }
                         activePeer != null -> {
                             activePeer = null
@@ -454,9 +461,13 @@ class MainActivity : ComponentActivity() {
                             isConnected = wsConnected,
                             isDarkTheme = isDarkTheme,
                             isDevMode = isDevMode,
+                            notifMessages = notifMessages,
+                            notifCalls = notifCalls,
+                            notifSound = notifSound,
                             serverUrl = api.getBaseUrl(),
                             dbEngine = dbEngine,
                             devLogs = devLogs,
+                            resolveMediaUrl = { api.resolveMediaUrl(it) },
                             onToggleTheme = {
                                 isDarkTheme = !isDarkTheme
                                 session.darkTheme = isDarkTheme
@@ -465,7 +476,16 @@ class MainActivity : ComponentActivity() {
                                 isDevMode = it
                                 session.devMode = it
                             },
+                            onUpdateNotifPrefs = { m, c, s ->
+                                notifMessages = m
+                                notifCalls = c
+                                notifSound = s
+                                session.notifMessages = m
+                                session.notifCalls = c
+                                session.notifSound = s
+                            },
                             onOpenChat = { selected ->
+                                showPeerProfile = false
                                 activePeer = selected
                                 scope.launch {
                                     runCatching { messages = api.getMessages(selected.id).distinctBy { it.id } }
@@ -474,7 +494,37 @@ class MainActivity : ComponentActivity() {
                             onUpdateProfile = { dName, uname, bio, phone, color ->
                                 scope.launch {
                                     runCatching {
-                                        currentUser = api.updateMe(dName, uname, bio, phone, color)
+                                        currentUser = api.updateMe(
+                                            displayName = dName,
+                                            username = uname,
+                                            bio = bio,
+                                            phone = phone,
+                                            avatarColor = color
+                                        )
+                                    }.onFailure { addDevLog("Profile err: ${it.message}") }
+                                }
+                            },
+                            onUploadAvatar = { fileName, bytes ->
+                                scope.launch {
+                                    runCatching {
+                                        val (url, _) = api.uploadMedia(fileName, bytes)
+                                        currentUser = api.updateMe(avatarUrl = url)
+                                    }.onSuccess {
+                                        android.widget.Toast.makeText(this@MainActivity, "Profil rasmi yangilandi!", android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure {
+                                        addDevLog("Avatar err: ${it.message}")
+                                        android.widget.Toast.makeText(this@MainActivity, "Rasm yuklanmadi: ${it.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onDeleteAvatar = {
+                                scope.launch {
+                                    runCatching {
+                                        currentUser = api.updateMe(avatarUrl = "")
+                                    }.onSuccess {
+                                        android.widget.Toast.makeText(this@MainActivity, "Profil rasmi o‘chirildi", android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure {
+                                        addDevLog("Avatar del err: ${it.message}")
                                     }
                                 }
                             },
@@ -487,13 +537,44 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        ChatScreen(
+                        if (showPeerProfile) {
+                            PeerProfileScreen(
+                                peer = peer,
+                                resolveMediaUrl = { api.resolveMediaUrl(it) },
+                                onBack = { showPeerProfile = false },
+                                onStartAudioCall = {
+                                    showPeerProfile = false
+                                    activeCallPeer = peer
+                                    activeCallPeerIdRef[0] = peer.id
+                                    activeCallType = "audio"
+                                    callConnectionState = "calling"
+                                    webRtc.startLocalMedia(false, null)
+                                    signaling.send(
+                                        "call:invite",
+                                        JSONObject().put("receiverId", peer.id).put("callType", "audio")
+                                    )
+                                },
+                                onStartVideoCall = {
+                                    showPeerProfile = false
+                                    activeCallPeer = peer
+                                    activeCallPeerIdRef[0] = peer.id
+                                    activeCallType = "video"
+                                    callConnectionState = "calling"
+                                    webRtc.startLocalMedia(true, localRenderer)
+                                    signaling.send(
+                                        "call:invite",
+                                        JSONObject().put("receiverId", peer.id).put("callType", "video")
+                                    )
+                                }
+                            )
+                        } else ChatScreen(
                             currentUserId = user.id,
                             peer = peer,
                             messages = messages,
                             isPeerTyping = isPeerTyping,
                             resolveMediaUrl = { api.resolveMediaUrl(it) },
                             onBack = { activePeer = null },
+                            onOpenPeerProfile = { showPeerProfile = true },
                             onSendMedia = { fileName, bytes, forcedType ->
                                 scope.launch {
                                     runCatching {
@@ -594,6 +675,28 @@ class MainActivity : ComponentActivity() {
                             onToggleCam = { webRtc.setVideoEnabled(it) },
                             onToggleSpeaker = { webRtc.setSpeakerphone(it) },
                             onSwitchCamera = { webRtc.switchCamera() },
+                            onRetryRelay = {
+                                scope.launch {
+                                    if (iceServers.isEmpty()) {
+                                        runCatching { iceServers = api.getConfig().iceServers }
+                                    }
+                                    webRtc.createPeerConnection(iceServers, relayOnly = true)
+                                    webRtc.createOffer { sdp ->
+                                        signalingRef[0]?.send(
+                                            "call:offer",
+                                            JSONObject()
+                                                .put("targetId", activeCallPeerIdRef[0] ?: callPeer.id)
+                                                .put("callId", activeCallIdRef[0] ?: activeCallId)
+                                                .put(
+                                                    "sdp",
+                                                    JSONObject()
+                                                        .put("type", sdp.type.canonicalForm())
+                                                        .put("sdp", sdp.description)
+                                                )
+                                        )
+                                    }
+                                }
+                            },
                             onHangup = {
                                 signaling.send(
                                     "call:hangup",

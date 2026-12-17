@@ -25,6 +25,9 @@ export const HomeScreen: React.FC = () => {
   const [tab, setTab] = useState<Tab>('chats');
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [hasSearched, setHasSearched] = useState(false);
   const [inviteInput, setInviteInput] = useState('');
   const [displayName, setDisplayName] = useState(me?.displayName || '');
   const [bio, setBio] = useState(me?.bio || '');
@@ -65,10 +68,42 @@ export const HomeScreen: React.FC = () => {
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQ.trim()) return;
-    const res = await ApiController.searchMessages(searchQ.trim());
-    setSearchResults(res);
+    const q = searchQ.trim();
+    if (!q) return;
+    setSearchLoading(true);
+    setSearchError('');
+    setHasSearched(true);
+    try {
+      const res = await ApiController.searchMessages(q);
+      setSearchResults(res);
+    } catch (err: unknown) {
+      setSearchError(err instanceof Error ? err.message : 'Qidirishda xatolik');
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
   };
+
+  const matchedUsers = searchQ.trim()
+    ? users.filter((u) => {
+        const q = searchQ.trim().toLowerCase();
+        return (
+          u.displayName.toLowerCase().includes(q) ||
+          u.username.toLowerCase().includes(q) ||
+          (u.email || '').toLowerCase().includes(q)
+        );
+      })
+    : [];
+
+  const pingColor = !settings.wsConnected
+    ? '#ef4444'
+    : settings.pingMs === null
+    ? '#22c55e'
+    : settings.pingMs < 150
+    ? '#22c55e'
+    : settings.pingMs < 350
+    ? '#f59e0b'
+    : '#ef4444';
 
   const handleLogout = () => {
     SocketController.disconnect();
@@ -80,32 +115,31 @@ export const HomeScreen: React.FC = () => {
   return (
     <div className="app-shell">
       <div className="topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span
             className="brand-title"
             onClick={handleLogoTap}
             title="PulseLink"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 17 }}
           >
             <img
               src={settings.darkTheme ? '/logo.png' : '/logo-light.png'}
               alt="PulseLink"
-              style={{ width: 28, height: 28, borderRadius: 7 }}
+              style={{ width: 26, height: 26, borderRadius: 7 }}
             />
             PulseLink
           </span>
-          <span className="ws-pill">
-            <span
-              className="ws-dot"
-              style={{ background: settings.wsConnected ? '#22c55e' : '#ef4444' }}
-            />
-            {settings.wsConnected ? 'Ulangan' : 'Uzilgan'}
-            {settings.pingMs !== null && ` • ${settings.pingMs} ms`}
+          <span
+            className="ping-text"
+            style={{ color: pingColor, fontWeight: 700, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}
+            title={settings.wsConnected ? 'Ulangan' : 'Uzilgan'}
+          >
+            {settings.wsConnected ? (settings.pingMs !== null ? `${settings.pingMs} ms` : 'Online') : 'Offline'}
           </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
-            className="btn btn-secondary btn-sm"
+            className="topbar-icon-btn"
             onClick={() => setNotifOpen(true)}
             style={{ position: 'relative' }}
             title="Bildirishnomalar"
@@ -114,15 +148,16 @@ export const HomeScreen: React.FC = () => {
             {unreadNotifCount > 0 && <span className="notif-badge">{unreadNotifCount}</span>}
           </button>
           {(me?.role === 'moderator' || me?.role === 'admin') && (
-            <button className="btn btn-secondary btn-sm" onClick={() => setModOpen(true)}>
-              🛡 Mod
+            <button className="topbar-icon-btn" onClick={() => setModOpen(true)} title="Moderator">
+              🛡
             </button>
           )}
-          <button className="btn btn-secondary btn-sm" onClick={() => dispatch(toggleTheme())}>
-            {settings.darkTheme ? '☀ Yorug‘' : '🌙 Tungi'}
-          </button>
-          <button className="btn btn-danger btn-sm" onClick={handleLogout}>
-            Chiqish
+          <button
+            className="topbar-icon-btn"
+            onClick={() => dispatch(toggleTheme())}
+            title={settings.darkTheme ? 'Yorug‘ rejim' : 'Tungi rejim'}
+          >
+            {settings.darkTheme ? '☀' : '🌙'}
           </button>
         </div>
       </div>
@@ -354,25 +389,67 @@ export const HomeScreen: React.FC = () => {
                 <form onSubmit={handleSearch} style={{ display: 'flex', gap: 6 }}>
                   <input
                     className="input"
-                    placeholder="Xabar matnidan qidirish..."
+                    placeholder="Foydalanuvchi yoki xabar qidirish..."
                     value={searchQ}
-                    onChange={(e) => setSearchQ(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQ(e.target.value);
+                      if (!e.target.value.trim()) {
+                        setSearchResults([]);
+                        setHasSearched(false);
+                        setSearchError('');
+                      }
+                    }}
                   />
-                  <button className="btn btn-primary btn-sm" type="submit">
-                    Izlash
+                  <button className="btn btn-primary btn-sm" type="submit" disabled={searchLoading}>
+                    {searchLoading ? '...' : 'Izlash'}
                   </button>
                 </form>
-                {searchResults.map((item) => (
-                  <div
-                    key={item.message.id}
-                    className="card"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => dispatch(setActivePeer(item.peer))}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{item.peer.displayName}</div>
-                    <div style={{ fontSize: 13, marginTop: 4 }}>{item.message.text}</div>
+                {searchError && <div className="error-box" style={{ fontSize: 12 }}>{searchError}</div>}
+                {matchedUsers.length > 0 && (
+                  <div className="form-stack" style={{ gap: 6 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>
+                      FOYDALANUVCHILAR ({matchedUsers.length})
+                    </div>
+                    {matchedUsers.map((u) => (
+                      <div key={u.id} className="list-item" onClick={() => dispatch(setActivePeer(u))}>
+                        <UserAvatar
+                          name={u.displayName}
+                          color={u.avatarColor}
+                          avatarUrl={u.avatarUrl}
+                          online={u.online}
+                          size={38}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: 13.5 }}>{u.displayName}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>@{u.username}</div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                {searchResults.length > 0 && (
+                  <div className="form-stack" style={{ gap: 6 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>
+                      XABARLAR ({searchResults.length})
+                    </div>
+                    {searchResults.map((item) => (
+                      <div
+                        key={item.message.id}
+                        className="card"
+                        style={{ cursor: 'pointer', padding: '10px 12px' }}
+                        onClick={() => dispatch(setActivePeer(item.peer))}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: 12.5 }}>{item.peer.displayName}</div>
+                        <div style={{ fontSize: 13, marginTop: 3 }}>{item.message.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {hasSearched && !searchLoading && matchedUsers.length === 0 && searchResults.length === 0 && !searchError && (
+                  <div style={{ color: 'var(--muted)', fontSize: 13, padding: 12, textAlign: 'center' }}>
+                    Hech narsa topilmadi.
+                  </div>
+                )}
               </div>
             )}
 
@@ -393,13 +470,27 @@ export const HomeScreen: React.FC = () => {
                     style={{ display: 'none' }}
                     onChange={handleAvatarUpload}
                   />
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    disabled={uploadingAvatar}
-                    onClick={() => avatarInputRef.current?.click()}
-                  >
-                    {uploadingAvatar ? 'Yuklanmoqda...' : '📷 Rasm yuklash / almashtirish'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      disabled={uploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                    >
+                      {uploadingAvatar ? 'Yuklanmoqda...' : me.avatarUrl ? '📷 Yangilash' : '📷 Rasm yuklash'}
+                    </button>
+                    {me.avatarUrl && (
+                      <button
+                        className="btn btn-danger btn-sm"
+                        disabled={uploadingAvatar}
+                        onClick={async () => {
+                          await ApiController.updateProfile({ avatarUrl: '' });
+                          alert('Profil rasmi o‘chirildi!');
+                        }}
+                      >
+                        🗑 O‘chirish
+                      </button>
+                    )}
+                  </div>
                   <div style={{ fontWeight: 700 }}>@{me.username} ({me.email})</div>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                     Taklif kodi: <b>{me.inviteCode || '—'}</b> • Versiya: <b>v{APP_VERSION}</b>
@@ -476,6 +567,14 @@ export const HomeScreen: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                <button
+                  className="btn btn-danger"
+                  style={{ width: '100%', padding: '12px', fontWeight: 700, borderRadius: 12 }}
+                  onClick={handleLogout}
+                >
+                  Hisobdan chiqish
+                </button>
               </div>
             )}
           </div>

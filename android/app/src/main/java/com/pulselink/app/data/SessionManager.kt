@@ -21,6 +21,18 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("dev_mode", false)
         set(value) = prefs.edit().putBoolean("dev_mode", value).apply()
 
+    var notifMessages: Boolean
+        get() = prefs.getBoolean("notif_messages", true)
+        set(value) = prefs.edit().putBoolean("notif_messages", value).apply()
+
+    var notifCalls: Boolean
+        get() = prefs.getBoolean("notif_calls", true)
+        set(value) = prefs.edit().putBoolean("notif_calls", value).apply()
+
+    var notifSound: Boolean
+        get() = prefs.getBoolean("notif_sound", true)
+        set(value) = prefs.edit().putBoolean("notif_sound", value).apply()
+
     fun clearAuth() {
         prefs.edit().remove("token").apply()
     }

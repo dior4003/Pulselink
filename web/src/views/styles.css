@@ -541,3 +541,250 @@ button, input, textarea, select {
   display: flex;
   flex-direction: column;
 }
+
+
+/* v2.1.6 Animated Loading Screen */
+.pl-loading-page {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 20% 20%, #111834 0%, #070b14 55%, #04070d 100%);
+  color: #f8fafc;
+}
+.pl-loading-bg-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.pl-loading-orb-1 {
+  width: 320px;
+  height: 320px;
+  background: #4f46e5;
+  top: -80px;
+  left: -80px;
+  animation: plFloat 7s ease-in-out infinite;
+}
+.pl-loading-orb-2 {
+  width: 280px;
+  height: 280px;
+  background: #06b6d4;
+  bottom: -60px;
+  right: -60px;
+  animation: plFloat 8s ease-in-out infinite reverse;
+}
+.pl-loading-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.pl-radar {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 22px;
+}
+.pl-radar-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(34, 211, 238, 0.55);
+  animation: plPulseRing 2.6s ease-out infinite;
+}
+.pl-ring-2 { animation-delay: 0.85s; border-color: rgba(99, 102, 241, 0.55); }
+.pl-ring-3 { animation-delay: 1.7s; border-color: rgba(168, 85, 247, 0.45); }
+.pl-radar-core {
+  width: 78px;
+  height: 78px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 40px rgba(34, 211, 238, 0.42), 0 12px 30px rgba(0, 0, 0, 0.45);
+  animation: plBreathe 2.2s ease-in-out infinite;
+}
+.pl-loading-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  background: linear-gradient(90deg, #ffffff, #67e8f9, #a5b4fc);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.pl-loading-sub {
+  margin: 8px 0 16px;
+  font-size: 14px;
+  color: #94a3b8;
+}
+.pl-loading-dots {
+  display: flex;
+  gap: 8px;
+}
+.pl-loading-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22d3ee;
+  animation: plDotBounce 1.3s ease-in-out infinite;
+}
+.pl-loading-dots span:nth-child(2) { animation-delay: 0.18s; background: #818cf8; }
+.pl-loading-dots span:nth-child(3) { animation-delay: 0.36s; background: #c084fc; }
+@keyframes plPulseRing {
+  0% { transform: scale(0.55); opacity: 0.9; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+@keyframes plBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+@keyframes plDotBounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+  40% { transform: translateY(-7px); opacity: 1; }
+}
+@keyframes plFloat {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(18px, -16px); }
+}
+
+
+/* v2.1.7 Compact Topbar, Circular Call Controls & Chat Media Cards */
+.topbar {
+  padding: 8px 12px !important;
+  min-height: 48px !important;
+}
+.topbar-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 16px;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.topbar-icon-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(51, 65, 85, 0.9);
+}
+.light-theme .topbar-icon-btn {
+  background: rgba(241, 245, 249, 0.9);
+  border-color: rgba(100, 116, 139, 0.25);
+}
+.call-topbar {
+  padding: 12px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(9, 13, 24, 0.86);
+  backdrop-filter: blur(12px);
+}
+.call-quality-pills {
+  display: flex;
+  gap: 5px;
+  background: rgba(30, 41, 59, 0.7);
+  padding: 3px;
+  border-radius: 10px;
+}
+.call-q-btn {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.call-q-btn.active {
+  background: #4f46e5;
+  color: #ffffff;
+}
+.call-controls-modern {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 12px 24px;
+  background: linear-gradient(to top, rgba(6, 9, 17, 0.95), transparent);
+  flex-wrap: wrap;
+}
+.call-icon-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.82);
+  backdrop-filter: blur(10px);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.call-icon-btn:hover { transform: scale(1.06); }
+.call-icon-btn span { font-size: 18px; line-height: 1; }
+.call-icon-btn small { font-size: 9px; opacity: 0.85; font-weight: 600; }
+.call-icon-btn.active { background: #4f46e5; border-color: #818cf8; }
+.call-icon-btn.danger { background: rgba(239, 68, 68, 0.85); border-color: #f87171; }
+.call-icon-btn.hangup { background: #ef4444; border-color: #fca5a5; width: 62px; height: 62px; }
+.msg-bubble {
+  padding: 7px 11px !important;
+  border-radius: 15px !important;
+}
+.msg-img-link { display: block; border-radius: 11px; overflow: hidden; }
+.msg-img {
+  max-width: 240px;
+  max-height: 240px;
+  border-radius: 11px;
+  display: block;
+  object-fit: cover;
+}
+.file-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+  padding: 4px 2px;
+  min-width: 170px;
+}
+.file-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(99, 102, 241, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+.file-card.mine .file-card-icon { background: rgba(255, 255, 255, 0.22); }
+.file-card-meta { display: flex; flex-direction: column; min-width: 0; }
+.file-card-meta b {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 185px;
+}
+.file-card-meta small { font-size: 10.5px; opacity: 0.78; }

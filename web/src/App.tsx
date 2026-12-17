@@ -4,6 +4,7 @@ import { RootState } from './store/store';
 import { ApiController } from './controllers/ApiController';
 import { SocketController } from './controllers/SocketController';
 import { AuthScreen } from './views/screens/AuthScreen';
+import { LoadingScreen } from './views/screens/LoadingScreen';
 import { HomeScreen } from './views/screens/HomeScreen';
 import { CallScreen } from './views/screens/CallScreen';
 import { ToastBanner } from './views/components/ToastBanner';
@@ -77,7 +78,7 @@ export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <ToastBanner />
-      {token && user ? <HomeScreen /> : <AuthScreen />}
+      {token && !user ? <LoadingScreen /> : token && user ? <HomeScreen /> : <AuthScreen />}
 
       {incomingCall && !activeCall && (
         <div className="incoming-modal">

@@ -50,8 +50,8 @@ class ApiClient(private var baseUrl: String) {
             googleClientId = obj.optString("googleClientId", ""),
             database = obj.optString("database", "MySQL/MariaDB"),
             iceServers = iceList,
-            version = obj.optString("version", "2.1.5"),
-            minAndroidVersion = obj.optString("minAndroidVersion", "2.1.5"),
+            version = obj.optString("version", "2.1.7"),
+            minAndroidVersion = obj.optString("minAndroidVersion", "2.1.7"),
             latestApkUrl = obj.optString("latestApkUrl", "https://github.com/dior4003/Pulselink/releases/latest")
         )
     }
@@ -93,18 +93,20 @@ class ApiClient(private var baseUrl: String) {
     }
 
     suspend fun updateMe(
-        displayName: String,
-        username: String,
-        bio: String,
-        phone: String,
-        avatarColor: String
+        displayName: String? = null,
+        username: String? = null,
+        bio: String? = null,
+        phone: String? = null,
+        avatarColor: String? = null,
+        avatarUrl: String? = null
     ): UserProfile = withContext(Dispatchers.IO) {
         val body = JSONObject()
-            .put("displayName", displayName)
-            .put("username", username)
-            .put("bio", bio)
-            .put("phone", phone)
-            .put("avatarColor", avatarColor)
+        if (displayName != null) body.put("displayName", displayName)
+        if (username != null) body.put("username", username)
+        if (bio != null) body.put("bio", bio)
+        if (phone != null) body.put("phone", phone)
+        if (avatarColor != null) body.put("avatarColor", avatarColor)
+        if (avatarUrl != null) body.put("avatarUrl", avatarUrl)
         val obj = put("/api/me", body)
         parseUser(obj.getJSONObject("user"))
     }

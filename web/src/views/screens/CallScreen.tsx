@@ -31,29 +31,21 @@ export const CallScreen: React.FC = () => {
 
   return (
     <div className="call-overlay">
-      <div
-        style={{
-          padding: '12px 18px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          background: 'rgba(15, 23, 42, 0.85)',
-        }}
-      >
+      <div className="call-topbar">
         <div>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{peer.displayName}</div>
           <div style={{ fontSize: 12, color: '#94a3b8' }}>
             {callType === 'video' ? 'Video' : 'Audio'} • {call.connectionState}
             {call.rttMs !== null && ` • ${call.rttMs} ms`}
-            {call.onHold && ' • KUTISHDA (Hold)'}
+            {call.onHold && ' • KUTISHDA'}
             {call.peerOnHold && ' • Suhbatdosh kutishda'}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div className="call-quality-pills">
           {(['HD', 'SD', 'LOW'] as QualityMode[]).map((q) => (
             <button
               key={q}
-              className={`btn btn-sm ${call.quality === q ? 'btn-primary' : 'btn-secondary'}`}
+              className={`call-q-btn ${call.quality === q ? 'active' : ''}`}
               onClick={() => WebRtcController.setQuality(q)}
             >
               {q}
@@ -73,9 +65,14 @@ export const CallScreen: React.FC = () => {
         <audio ref={remoteAudioRef} autoPlay playsInline />
         {callType === 'audio' && !call.screenSharing && (
           <div style={{ textAlign: 'center' }}>
-            <UserAvatar name={peer.displayName} color={peer.avatarColor} size={110} />
-            <div style={{ marginTop: 14, fontSize: 20, fontWeight: 700 }}>{peer.displayName}</div>
-            <div style={{ color: '#94a3b8', marginTop: 4 }}>{call.connectionState}</div>
+            <UserAvatar
+              name={peer.displayName}
+              color={peer.avatarColor}
+              avatarUrl={peer.avatarUrl}
+              size={112}
+            />
+            <div style={{ marginTop: 14, fontSize: 22, fontWeight: 700 }}>{peer.displayName}</div>
+            <div style={{ color: '#94a3b8', marginTop: 4, fontSize: 13 }}>{call.connectionState}</div>
           </div>
         )}
         <video
@@ -88,44 +85,61 @@ export const CallScreen: React.FC = () => {
         />
       </div>
 
-      <div className="call-controls">
+      <div className="call-controls-modern">
         <button
-          className={`btn ${call.micMuted ? 'btn-danger' : 'btn-secondary'}`}
+          className={`call-icon-btn ${call.micMuted ? 'danger' : ''}`}
           onClick={() => WebRtcController.toggleMic()}
+          title={call.micMuted ? 'Mikrofonni yoqish' : 'Mikrofonni o‘chirish'}
         >
-          {call.micMuted ? '🔇 Mikrofon o‘chiq' : '🎤 Mikrofon'}
+          <span>{call.micMuted ? '🔇' : '🎤'}</span>
+          <small>{call.micMuted ? 'O‘chiq' : 'Mic'}</small>
         </button>
+
         {callType === 'video' && (
           <button
-            className={`btn ${call.cameraOff ? 'btn-danger' : 'btn-secondary'}`}
+            className={`call-icon-btn ${call.cameraOff ? 'danger' : ''}`}
             onClick={() => WebRtcController.toggleCamera()}
+            title={call.cameraOff ? 'Kamerani yoqish' : 'Kamerani o‘chirish'}
           >
-            {call.cameraOff ? '📷 Kamera o‘chiq' : '📹 Kamera'}
+            <span>{call.cameraOff ? '🚫' : '📹'}</span>
+            <small>{call.cameraOff ? 'O‘chiq' : 'Cam'}</small>
           </button>
         )}
+
         <button
-          className={`btn ${call.screenSharing ? 'btn-primary' : 'btn-secondary'}`}
+          className={`call-icon-btn ${call.screenSharing ? 'active' : ''}`}
           onClick={() => WebRtcController.toggleScreenShare().catch((err) => alert(err.message))}
+          title="Ekran ulashish"
         >
-          {call.screenSharing ? '🖥 Ulashish to‘xtatish' : '🖥 Ekran ulashish'}
+          <span>🖥</span>
+          <small>Ekran</small>
         </button>
+
         <button
-          className={`btn ${call.onHold ? 'btn-primary' : 'btn-secondary'}`}
+          className={`call-icon-btn ${call.onHold ? 'active' : ''}`}
           onClick={() => SocketController.toggleHold()}
+          title={call.onHold ? 'Davom etish' : 'Kutish'}
         >
-          {call.onHold ? '▶ Davom etish' : '⏸ Kutish (Hold)'}
+          <span>{call.onHold ? '▶' : '⏸'}</span>
+          <small>{call.onHold ? 'Davom' : 'Hold'}</small>
         </button>
+
         <button
-          className="btn btn-secondary"
+          className="call-icon-btn"
           onClick={() => SocketController.restartIce()}
+          title="ICE qayta ulash"
         >
-          🔄 ICE Restart
+          <span>🔄</span>
+          <small>ICE</small>
         </button>
+
         <button
-          className="btn btn-danger"
+          className="call-icon-btn hangup"
           onClick={() => SocketController.hangupActiveCall()}
+          title="Yakunlash"
         >
-          📵 Yakunlash
+          <span>📵</span>
+          <small>Tugatish</small>
         </button>
       </div>
     </div>

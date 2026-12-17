@@ -33,9 +33,11 @@ function getIceServers() {
       const lower = url.toLowerCase();
       if (lower.startsWith('turns:') && lower.includes('relay.metered.ca')) {
         const host = url.slice(6).split(':')[0].split('?')[0];
-        addTurn(`turn:${host}:80`);
+        addTurn(`turn:${host}:443?transport=tcp`);
+        addTurn(`turns:${host}:443?transport=tcp`);
         addTurn(`turn:${host}:80?transport=tcp`);
         addTurn(`turn:${host}:443`);
+        addTurn(`turn:${host}:80`);
       }
     });
   }

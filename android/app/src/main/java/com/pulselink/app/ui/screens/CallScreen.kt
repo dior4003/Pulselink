@@ -102,6 +102,7 @@ fun ActiveCallScreen(
     onToggleCam: (Boolean) -> Unit,
     onToggleSpeaker: (Boolean) -> Unit,
     onSwitchCamera: () -> Unit,
+    onRetryRelay: () -> Unit = {},
     onHangup: () -> Unit
 ) {
     var micEnabled by remember { mutableStateOf(true) }
@@ -159,13 +160,19 @@ fun ActiveCallScreen(
                 shape = RoundedCornerShape(12.dp),
                 color = Color(0xAA0F172A)
             ) {
-                Text(
-                    text = statusLabel,
-                    color = statusColor,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text(
+                        text = statusLabel,
+                        color = statusColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (connectionState.lowercase() == "failed") {
+                        TextButton(onClick = onRetryRelay, contentPadding = PaddingValues(0.dp)) {
+                            Text("VPN Relay bilan qayta ulash", color = NeonCyan, fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         } else {
             Column(
@@ -176,6 +183,11 @@ fun ActiveCallScreen(
                 UserAvatar(peer.displayName, peer.avatarColor, online = true, size = 104.dp)
                 Text(peer.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(statusLabel, color = statusColor, fontWeight = FontWeight.Medium)
+                if (connectionState.lowercase() == "failed") {
+                    OutlinedButton(onClick = onRetryRelay) {
+                        Text("VPN Relay bilan qayta ulash", color = NeonCyan)
+                    }
+                }
             }
         }
 

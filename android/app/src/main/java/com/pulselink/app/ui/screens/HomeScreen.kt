@@ -1,5 +1,9 @@
 package com.pulselink.app.ui.screens
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,26 +45,34 @@ fun HomeScreen(
     isConnected: Boolean,
     isDarkTheme: Boolean,
     isDevMode: Boolean,
+    notifMessages: Boolean = true,
+    notifCalls: Boolean = true,
+    notifSound: Boolean = true,
     serverUrl: String,
     dbEngine: String,
     devLogs: List<String>,
+    resolveMediaUrl: (String?) -> String? = { it },
     onToggleTheme: () -> Unit,
     onToggleDevMode: (Boolean) -> Unit,
+    onUpdateNotifPrefs: (messages: Boolean, calls: Boolean, sound: Boolean) -> Unit = { _, _, _ -> },
     onOpenChat: (UserProfile) -> Unit,
     onUpdateProfile: (displayName: String, username: String, bio: String, phone: String, color: String) -> Unit,
+    onUploadAvatar: (fileName: String, bytes: ByteArray) -> Unit = { _, _ -> },
+    onDeleteAvatar: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
+    var showNotifDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = when (selectedTab) {
-                                0 -> "PulseLink Chat"
+                                0 -> "PulseLink"
                                 1 -> "Kontaktlar"
                                 2 -> "Qo‘ng‘iroqlar"
                                 else -> "Profil"
@@ -73,14 +86,20 @@ fun HomeScreen(
                                 text = if (isConnected) "Onlayn" else "Ulanmoqda",
                                 color = if (isConnected) Color(0xFF34D399) else Color(0xFFFBBF24),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                fontSize = 11.sp
+                                fontSize = 10.5.sp
                             )
                         }
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showNotifDialog = true }) {
+                        Icon(Icons.Default.Notifications, contentDescription = "Bildirishnomalar")
+                    }
                     IconButton(onClick = onToggleTheme) {
-                        Icon(Icons.Default.DarkMode, contentDescription = "Tema")
+                        Icon(
+                            if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = "Tema"
+                        )
                     }
                 }
             )
@@ -142,20 +161,27 @@ fun HomeScreen(
                     }
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         items(filtered, key = { it.peer.id }) { chat ->
+                            val preview = when (chat.lastMessage?.type) {
+                                "audio" -> "🎙 Ovozli xabar"
+                                "image" -> "🖼 Rasm"
+                                "file" -> "📎 ${chat.lastMessage.text.ifBlank { "Fayl" }}"
+                                else -> chat.lastMessage?.text ?: ""
+                            }
                             ListItem(
                                 modifier = Modifier.clickable { onOpenChat(chat.peer) },
                                 leadingContent = {
-                                    UserAvatar(chat.peer.displayName, chat.peer.avatarColor, chat.peer.online)
+                                    UserAvatar(
+                                        chat.peer.displayName,
+                                        chat.peer.avatarColor,
+                                        chat.peer.online,
+                                        avatarUrl = resolveMediaUrl(chat.peer.avatarUrl)
+                                    )
                                 },
                                 headlineContent = {
                                     Text(chat.peer.displayName, fontWeight = FontWeight.Bold)
                                 },
                                 supportingContent = {
-                                    Text(
-                                        chat.lastMessage?.text ?: "",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 },
                                 trailingContent = {
                                     if (chat.unreadCount > 0) {
@@ -179,7 +205,12 @@ fun HomeScreen(
                             ListItem(
                                 modifier = Modifier.clickable { onOpenChat(user) },
                                 leadingContent = {
-                                    UserAvatar(user.displayName, user.avatarColor, user.online)
+                                    UserAvatar(
+                                        user.displayName,
+                                        user.avatarColor,
+                                        user.online,
+                                        avatarUrl = resolveMediaUrl(user.avatarUrl)
+                                    )
                                 },
                                 headlineContent = {
                                     Text(user.displayName, fontWeight = FontWeight.Bold)
@@ -199,7 +230,12 @@ fun HomeScreen(
                             ListItem(
                                 modifier = Modifier.clickable { onOpenChat(peer) },
                                 leadingContent = {
-                                    UserAvatar(peer.displayName, peer.avatarColor, peer.online)
+                                    UserAvatar(
+                                        peer.displayName,
+                                        peer.avatarColor,
+                                        peer.online,
+                                        avatarUrl = resolveMediaUrl(peer.avatarUrl)
+                                    )
                                 },
                                 headlineContent = {
                                     Text(peer.displayName, fontWeight = FontWeight.Bold)
@@ -228,13 +264,62 @@ fun HomeScreen(
                         serverUrl = serverUrl,
                         dbEngine = dbEngine,
                         devLogs = devLogs,
+                        resolveMediaUrl = resolveMediaUrl,
                         onToggleDevMode = onToggleDevMode,
                         onSave = onUpdateProfile,
+                        onUploadAvatar = onUploadAvatar,
+                        onDeleteAvatar = onDeleteAvatar,
                         onLogout = onLogout
                     )
                 }
             }
         }
+    }
+
+    if (showNotifDialog) {
+        var msgOn by remember(notifMessages) { mutableStateOf(notifMessages) }
+        var callOn by remember(notifCalls) { mutableStateOf(notifCalls) }
+        var soundOn by remember(notifSound) { mutableStateOf(notifSound) }
+
+        AlertDialog(
+            onDismissRequest = { showNotifDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Notifications, contentDescription = null)
+                    Text("Bildirishnomalar", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NotifToggleRow("Xabar bildirishnomalari", msgOn) { msgOn = it }
+                    NotifToggleRow("Qo‘ng‘iroq bildirishnomalari", callOn) { callOn = it }
+                    NotifToggleRow("Ovozli signal", soundOn) { soundOn = it }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateNotifPrefs(msgOn, callOn, soundOn)
+                    showNotifDialog = false
+                }) {
+                    Text("Saqlash")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotifDialog = false }) { Text("Yopish") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun NotifToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 14.sp)
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -246,15 +331,37 @@ private fun ProfileTab(
     serverUrl: String,
     dbEngine: String,
     devLogs: List<String>,
+    resolveMediaUrl: (String?) -> String?,
     onToggleDevMode: (Boolean) -> Unit,
     onSave: (String, String, String, String, String) -> Unit,
+    onUploadAvatar: (String, ByteArray) -> Unit,
+    onDeleteAvatar: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val context = LocalContext.current
     var displayName by remember(user) { mutableStateOf(user.displayName) }
     var username by remember(user) { mutableStateOf(user.username) }
     var bio by remember(user) { mutableStateOf(user.bio) }
     var phone by remember(user) { mutableStateOf(user.phone) }
     var selectedColor by remember(user) { mutableStateOf(user.avatarColor) }
+
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                var name = "avatar_${System.currentTimeMillis()}.jpg"
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && cursor.moveToFirst()) {
+                        name = cursor.getString(idx) ?: name
+                    }
+                }
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    onUploadAvatar(name, bytes)
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -264,12 +371,42 @@ private fun ProfileTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            UserAvatar(displayName, selectedColor, online = true, size = 68.dp)
-            Column {
+            UserAvatar(
+                name = displayName,
+                hexColor = selectedColor,
+                online = true,
+                size = 76.dp,
+                avatarUrl = resolveMediaUrl(user.avatarUrl)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(user.displayName, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(user.email, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (user.username.isNotBlank()) {
                     Text("@${user.username}", fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { avatarPicker.launch("image/*") },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (user.avatarUrl.isNullOrBlank()) "Rasm yuklash" else "Yangilash", fontSize = 12.5.sp)
+            }
+            if (!user.avatarUrl.isNullOrBlank()) {
+                OutlinedButton(
+                    onClick = onDeleteAvatar,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("O‘chirish", fontSize = 12.5.sp)
                 }
             }
         }
@@ -279,7 +416,7 @@ private fun ProfileTab(
                 val color = Color(android.graphics.Color.parseColor(hex))
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(color)
                         .then(
@@ -347,7 +484,7 @@ private fun ProfileTab(
                     )
                     if (devLogs.isNotEmpty()) {
                         Text(
-                            text = devLogs.take(10).joinToString("\n"),
+                            text = devLogs.take(25).joinToString("\n"),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -566,9 +566,6 @@ class MainActivity : ComponentActivity() {
                                 isDevMode = it
                                 session.devMode = it
                             },
-                            notifCount = notifications.size,
-                            onOpenNotifications = { showNotificationsScreen = true },
-                            onOpenSettings = { activeSettingsPage = SettingsPage.HUB },
                             onUpdateNotifPrefs = { m, c, s ->
                                 notifMessages = m
                                 notifCalls = c

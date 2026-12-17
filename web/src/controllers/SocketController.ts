@@ -138,9 +138,12 @@ class SocketManager {
             caller: UserProfile;
           };
           store.dispatch(setIncomingCall(inc));
+          NotificationController.startRingtone();
           NotificationController.notify(
             inc.callType === 'video' ? 'Video qo‘ng‘iroq' : 'Audio qo‘ng‘iroq',
-            `${inc.caller?.displayName || 'Foydalanuvchi'} qo‘ng‘iroq qilmoqda`
+            `${inc.caller?.displayName || 'Foydalanuvchi'} qo‘ng‘iroq qilmoqda`,
+            inc.caller?.id,
+            'call'
           );
           break;
         }
@@ -148,6 +151,7 @@ class SocketManager {
           store.dispatch(setPeerOnHold(Boolean(data.onHold)));
           break;
         case 'call:accepted': {
+          NotificationController.stopCallSounds();
           const callId = String(data.callId);
           store.dispatch(setActiveCallId(callId));
           const active = store.getState().call.activeCall;
@@ -169,7 +173,7 @@ class SocketManager {
           if (!active) return;
           const callId = String(data.callId);
           const fromId = String(data.fromId);
-          if (!WebRtcController.getRemoteStream()) {
+          if (Boolean(data.reset) || WebRtcController.needsNewPeerConnection()) {
             WebRtcController.createPeerConnection(
               (candidate) => {
                 this.send('call:ice', { targetId: fromId, callId, candidate });
@@ -193,6 +197,7 @@ class SocketManager {
         case 'call:timeout':
         case 'call:unavailable':
         case 'call:hangup':
+          NotificationController.stopCallSounds();
           if (data.reason) {
             NotificationController.notify('Qo‘ng‘iroq yakunlandi', String(data.reason));
           }
@@ -214,10 +219,12 @@ class SocketManager {
   async initiateCall(peer: UserProfile, callType: 'audio' | 'video') {
     await WebRtcController.startLocalMedia(callType === 'video');
     store.dispatch(startActiveCall({ callId: null, callType, peer }));
+    NotificationController.startRingback();
     this.send('call:invite', { receiverId: peer.id, callType });
   }
 
   async acceptIncomingCall() {
+    NotificationController.stopCallSounds();
     const incoming = store.getState().call.incomingCall;
     if (!incoming) return;
     await WebRtcController.startLocalMedia(incoming.callType === 'video');
@@ -250,6 +257,7 @@ class SocketManager {
   }
 
   rejectIncomingCall() {
+    NotificationController.stopCallSounds();
     const incoming = store.getState().call.incomingCall;
     if (!incoming) return;
     this.send('call:reject', { callId: incoming.callId });
@@ -257,6 +265,7 @@ class SocketManager {
   }
 
   hangupActiveCall() {
+    NotificationController.stopCallSounds();
     const active = store.getState().call.activeCall;
     if (active) {
       this.send('call:hangup', { callId: active.callId, targetId: active.peer.id });

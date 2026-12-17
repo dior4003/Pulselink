@@ -112,9 +112,6 @@ class WebRtcManager(
                     val host = cfg.urls.substringAfter("://").substringAfter("turns:").substringAfter("turn:").substringBefore(":").substringBefore("?")
                     addServer("turn:$host:443?transport=tcp", cfg.username, cfg.credential)
                     addServer("turns:$host:443?transport=tcp", cfg.username, cfg.credential)
-                    addServer("turn:$host:80?transport=tcp", cfg.username, cfg.credential)
-                    addServer("turn:$host:443", cfg.username, cfg.credential)
-                    addServer("turn:$host:80", cfg.username, cfg.credential)
                 }
             }
         } else {

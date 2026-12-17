@@ -1,8 +1,12 @@
 package com.pulselink.app
 
 import android.Manifest
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.media.ToneGenerator
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -34,12 +38,23 @@ class MainActivity : ComponentActivity() {
     ) {}
 
     private var activeRingtone: Ringtone? = null
+    private var ringbackTone: ToneGenerator? = null
 
     private fun startRingtone() {
         runCatching {
             stopRingtone()
+            stopRingback()
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            activeRingtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply { play() }
+            activeRingtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    isLooping = true
+                }
+                play()
+            }
         }
     }
 
@@ -48,6 +63,42 @@ class MainActivity : ComponentActivity() {
             activeRingtone?.stop()
             activeRingtone = null
         }
+    }
+
+    private fun startRingback() {
+        runCatching {
+            stopRingback()
+            ringbackTone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 55).apply {
+                startTone(ToneGenerator.TONE_SUP_RINGTONE)
+            }
+        }
+    }
+
+    private fun stopRingback() {
+        runCatching {
+            ringbackTone?.stopTone()
+            ringbackTone?.release()
+            ringbackTone = null
+        }
+    }
+
+    private fun playNotificationSound() {
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(applicationContext, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                play()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        stopRingtone()
+        stopRingback()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +116,9 @@ class MainActivity : ComponentActivity() {
             var notifCalls by remember { mutableStateOf(session.notifCalls) }
             var notifSound by remember { mutableStateOf(session.notifSound) }
             var showPeerProfile by remember { mutableStateOf(false) }
+            var showNotificationsScreen by remember { mutableStateOf(false) }
+            var activeSettingsPage by remember { mutableStateOf<SettingsPage?>(null) }
+            var notifications by remember { mutableStateOf<List<InAppNotification>>(emptyList()) }
             var serverUrl by remember { mutableStateOf(session.serverUrl) }
             val api = remember { ApiClient(serverUrl).apply { token = session.token } }
             val scope = rememberCoroutineScope()
@@ -76,7 +130,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.1.8") }
+            var serverVersion by remember { mutableStateOf("2.2.1") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var devLogs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -112,9 +166,9 @@ class MainActivity : ComponentActivity() {
                         iceServers = cfg.iceServers
                         serverVersion = cfg.version
                         addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.1.8") {
-                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.8)"
-                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.8")
+                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.2.1") {
+                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.2.1)"
+                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.2.1")
                             android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }.onFailure { err ->
@@ -141,6 +195,7 @@ class MainActivity : ComponentActivity() {
 
             fun endCallCleanup() {
                 stopRingtone()
+                stopRingback()
                 webRtcRef[0]?.close()
                 incomingCaller = null
                 incomingCallId = null
@@ -206,11 +261,26 @@ class MainActivity : ComponentActivity() {
                             when (event) {
                                 "chat:message" -> {
                                     val msg = ApiClient.parseMessage(data)
+                                    val isIncoming = msg.senderId != currentUser?.id
                                     val peer = activePeer
                                     if (peer != null && (msg.senderId == peer.id || msg.receiverId == peer.id)) {
                                         if (messages.none { it.id == msg.id }) {
                                             messages = messages + msg
                                         }
+                                    }
+                                    if (isIncoming && notifMessages) {
+                                        val senderName = users.firstOrNull { it.id == msg.senderId }?.displayName ?: "Yangi xabar"
+                                        val timeNow = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                                        notifications = (listOf(
+                                            InAppNotification(
+                                                id = "msg_${msg.id}",
+                                                title = senderName,
+                                                body = if (msg.type == "audio") "Ovozli xabar" else if (msg.type == "image") "Rasm" else msg.text,
+                                                time = timeNow,
+                                                kind = "message"
+                                            )
+                                        ) + notifications).take(50)
+                                        if (notifSound) playNotificationSound()
                                     }
                                     refreshLists()
                                 }
@@ -229,10 +299,22 @@ class MainActivity : ComponentActivity() {
                                     if (!notifCalls) return@runCatching
                                     incomingCallId = data.optString("callId")
                                     incomingCallType = data.optString("callType", "video")
-                                    incomingCaller = ApiClient.parseUser(data.getJSONObject("caller"))
+                                    val callerObj = ApiClient.parseUser(data.getJSONObject("caller"))
+                                    incomingCaller = callerObj
+                                    val timeNow = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                                    notifications = (listOf(
+                                        InAppNotification(
+                                            id = "call_${incomingCallId}_${System.currentTimeMillis()}",
+                                            title = if (incomingCallType == "video") "Video qo‘ng‘iroq" else "Audio qo‘ng‘iroq",
+                                            body = "${callerObj.displayName} qo‘ng‘iroq qildi",
+                                            time = timeNow,
+                                            kind = "call"
+                                        )
+                                    ) + notifications).take(50)
                                     if (notifSound) startRingtone()
                                 }
                                 "call:accepted" -> {
+                                    stopRingback()
                                     val cId = data.optString("callId")
                                     activeCallId = cId
                                     activeCallIdRef[0] = cId
@@ -317,9 +399,9 @@ class MainActivity : ComponentActivity() {
                     iceServers = cfg.iceServers
                     serverVersion = cfg.version
                     addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                    if (cfg.version.isNotBlank() && cfg.version != "2.1.8") {
-                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.8)"
-                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.8")
+                    if (cfg.version.isNotBlank() && cfg.version != "2.2.1") {
+                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.2.1)"
+                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.2.1")
                         android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }.onFailure { err ->
@@ -344,7 +426,7 @@ class MainActivity : ComponentActivity() {
 
             PulseLinkTheme(darkTheme = isDarkTheme) {
                 BackHandler(
-                    enabled = activeCallPeer != null || incomingCaller != null || showPeerProfile || activePeer != null
+                    enabled = activeCallPeer != null || incomingCaller != null || showPeerProfile || activePeer != null || showNotificationsScreen || activeSettingsPage != null
                 ) {
                     when {
                         activeCallPeer != null -> {
@@ -359,6 +441,12 @@ class MainActivity : ComponentActivity() {
                             signalingRef[0]?.send("call:reject", JSONObject().put("callId", incomingCallId))
                             incomingCaller = null
                             incomingCallId = null
+                        }
+                        activeSettingsPage != null -> {
+                            activeSettingsPage = if (activeSettingsPage == SettingsPage.HUB) null else SettingsPage.HUB
+                        }
+                        showNotificationsScreen -> {
+                            showNotificationsScreen = false
                         }
                         showPeerProfile -> {
                             showPeerProfile = false
@@ -453,7 +541,50 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     val peer = activePeer
-                    if (peer == null) {
+                    if (activeSettingsPage != null) {
+                        SettingsScreen(
+                            currentPage = activeSettingsPage!!,
+                            user = user,
+                            isDarkTheme = isDarkTheme,
+                            isDevMode = isDevMode,
+                            isConnected = wsConnected,
+                            serverUrl = api.getBaseUrl(),
+                            dbEngine = dbEngine,
+                            devLogs = devLogs,
+                            notifMessages = notifMessages,
+                            notifCalls = notifCalls,
+                            notifSound = notifSound,
+                            onNavigate = { activeSettingsPage = it },
+                            onBack = {
+                                activeSettingsPage = if (activeSettingsPage == SettingsPage.HUB) null else SettingsPage.HUB
+                            },
+                            onToggleTheme = {
+                                isDarkTheme = !isDarkTheme
+                                session.darkTheme = isDarkTheme
+                            },
+                            onToggleDevMode = {
+                                isDevMode = it
+                                session.devMode = it
+                            },
+                            notifCount = notifications.size,
+                            onOpenNotifications = { showNotificationsScreen = true },
+                            onOpenSettings = { activeSettingsPage = SettingsPage.HUB },
+                            onUpdateNotifPrefs = { m, c, s ->
+                                notifMessages = m
+                                notifCalls = c
+                                notifSound = s
+                                session.notifMessages = m
+                                session.notifCalls = c
+                                session.notifSound = s
+                            }
+                        )
+                    } else if (showNotificationsScreen) {
+                        NotificationsScreen(
+                            notifications = notifications,
+                            onBack = { showNotificationsScreen = false },
+                            onClearAll = { notifications = emptyList() }
+                        )
+                    } else if (peer == null) {
                         HomeScreen(
                             currentUser = user,
                             chats = chats,
@@ -477,6 +608,9 @@ class MainActivity : ComponentActivity() {
                                 isDevMode = it
                                 session.devMode = it
                             },
+                            notifCount = notifications.size,
+                            onOpenNotifications = { showNotificationsScreen = true },
+                            onOpenSettings = { activeSettingsPage = SettingsPage.HUB },
                             onUpdateNotifPrefs = { m, c, s ->
                                 notifMessages = m
                                 notifCalls = c
@@ -555,6 +689,7 @@ class MainActivity : ComponentActivity() {
                                     activeCallType = "audio"
                                     callConnectionState = "calling"
                                     webRtc.startLocalMedia(false, null)
+                                    if (notifSound) startRingback()
                                     signaling.send(
                                         "call:invite",
                                         JSONObject().put("receiverId", peer.id).put("callType", "audio")
@@ -567,6 +702,7 @@ class MainActivity : ComponentActivity() {
                                     activeCallType = "video"
                                     callConnectionState = "calling"
                                     webRtc.startLocalMedia(true, localRenderer)
+                                    if (notifSound) startRingback()
                                     signaling.send(
                                         "call:invite",
                                         JSONObject().put("receiverId", peer.id).put("callType", "video")
@@ -685,6 +821,8 @@ class MainActivity : ComponentActivity() {
                             onSwitchCamera = { webRtc.switchCamera() },
                             onRetryRelay = {
                                 scope.launch {
+                                    callConnectionState = "checking"
+                                    addDevLog("VPN Relay retry started...")
                                     if (iceServers.isEmpty()) {
                                         runCatching { iceServers = api.getConfig().iceServers }
                                     }
@@ -695,6 +833,7 @@ class MainActivity : ComponentActivity() {
                                             JSONObject()
                                                 .put("targetId", activeCallPeerIdRef[0] ?: callPeer.id)
                                                 .put("callId", activeCallIdRef[0] ?: activeCallId)
+                                                .put("reset", true)
                                                 .put(
                                                     "sdp",
                                                     JSONObject()

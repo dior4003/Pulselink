@@ -4,6 +4,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +55,9 @@ fun HomeScreen(
     resolveMediaUrl: (String?) -> String? = { it },
     onToggleTheme: () -> Unit,
     onToggleDevMode: (Boolean) -> Unit,
+    notifCount: Int = 0,
+    onOpenNotifications: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onUpdateNotifPrefs: (messages: Boolean, calls: Boolean, sound: Boolean) -> Unit = { _, _, _ -> },
     onOpenChat: (UserProfile) -> Unit,
     onUpdateProfile: (displayName: String, username: String, bio: String, phone: String, color: String) -> Unit,
@@ -63,7 +67,6 @@ fun HomeScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
-    var showNotifDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -92,8 +95,16 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showNotifDialog = true }) {
-                        Icon(Icons.Default.Notifications, contentDescription = "Bildirishnomalar")
+                    IconButton(onClick = onOpenNotifications) {
+                        BadgedBox(
+                            badge = {
+                                if (notifCount > 0) {
+                                    Badge { Text(if (notifCount > 9) "9+" else "$notifCount") }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Notifications, contentDescription = "Bildirishnomalar")
+                        }
                     }
                     IconButton(onClick = onToggleTheme) {
                         Icon(
@@ -159,7 +170,11 @@ fun HomeScreen(
                             it.peer.username.contains(searchQuery, true) ||
                             it.peer.email.contains(searchQuery, true)
                     }
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         items(filtered, key = { it.peer.id }) { chat ->
                             val preview = when (chat.lastMessage?.type) {
                                 "audio" -> "🎙 Ovozli xabar"
@@ -167,28 +182,41 @@ fun HomeScreen(
                                 "file" -> "📎 ${chat.lastMessage.text.ifBlank { "Fayl" }}"
                                 else -> chat.lastMessage?.text ?: ""
                             }
-                            ListItem(
-                                modifier = Modifier.clickable { onOpenChat(chat.peer) },
-                                leadingContent = {
-                                    UserAvatar(
-                                        chat.peer.displayName,
-                                        chat.peer.avatarColor,
-                                        chat.peer.online,
-                                        avatarUrl = resolveMediaUrl(chat.peer.avatarUrl)
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(chat.peer.displayName, fontWeight = FontWeight.Bold)
-                                },
-                                supportingContent = {
-                                    Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                                trailingContent = {
-                                    if (chat.unreadCount > 0) {
-                                        Badge { Text("${chat.unreadCount}") }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onOpenChat(chat.peer) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                )
+                            ) {
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    leadingContent = {
+                                        UserAvatar(
+                                            chat.peer.displayName,
+                                            chat.peer.avatarColor,
+                                            chat.peer.online,
+                                            avatarUrl = resolveMediaUrl(chat.peer.avatarUrl)
+                                        )
+                                    },
+                                    headlineContent = {
+                                        Text(chat.peer.displayName, fontWeight = FontWeight.Bold)
+                                    },
+                                    supportingContent = {
+                                        Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    trailingContent = {
+                                        if (chat.unreadCount > 0) {
+                                            Badge { Text("${chat.unreadCount}") }
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -265,6 +293,7 @@ fun HomeScreen(
                         dbEngine = dbEngine,
                         devLogs = devLogs,
                         resolveMediaUrl = resolveMediaUrl,
+                        onOpenSettings = onOpenSettings,
                         onToggleDevMode = onToggleDevMode,
                         onSave = onUpdateProfile,
                         onUploadAvatar = onUploadAvatar,
@@ -276,39 +305,6 @@ fun HomeScreen(
         }
     }
 
-    if (showNotifDialog) {
-        var msgOn by remember(notifMessages) { mutableStateOf(notifMessages) }
-        var callOn by remember(notifCalls) { mutableStateOf(notifCalls) }
-        var soundOn by remember(notifSound) { mutableStateOf(notifSound) }
-
-        AlertDialog(
-            onDismissRequest = { showNotifDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Notifications, contentDescription = null)
-                    Text("Bildirishnomalar", fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NotifToggleRow("Xabar bildirishnomalari", msgOn) { msgOn = it }
-                    NotifToggleRow("Qo‘ng‘iroq bildirishnomalari", callOn) { callOn = it }
-                    NotifToggleRow("Ovozli signal", soundOn) { soundOn = it }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onUpdateNotifPrefs(msgOn, callOn, soundOn)
-                    showNotifDialog = false
-                }) {
-                    Text("Saqlash")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNotifDialog = false }) { Text("Yopish") }
-            }
-        )
-    }
 }
 
 @Composable
@@ -332,6 +328,7 @@ private fun ProfileTab(
     dbEngine: String,
     devLogs: List<String>,
     resolveMediaUrl: (String?) -> String?,
+    onOpenSettings: () -> Unit = {},
     onToggleDevMode: (Boolean) -> Unit,
     onSave: (String, String, String, String, String) -> Unit,
     onUploadAvatar: (String, ByteArray) -> Unit,
@@ -460,6 +457,42 @@ private fun ProfileTab(
             shape = RoundedCornerShape(14.dp)
         ) {
             Text("Profilni saqlash", fontWeight = FontWeight.Bold)
+        }
+
+        // Full-screen Settings Hub button (Telegram-style)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onOpenSettings),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF6366F1)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Sozlamalar", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        "Bildirishnomalar, chat, maxfiylik, dasturchi rejimi",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
 
         // Developer Mode Card

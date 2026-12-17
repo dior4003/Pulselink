@@ -34,6 +34,13 @@ class WebRtcManager {
     return this.remoteStream;
   }
 
+  needsNewPeerConnection(): boolean {
+    if (!this.pc || !this.remoteStream) return true;
+    const st = this.pc.connectionState;
+    const ice = this.pc.iceConnectionState;
+    return st === 'failed' || st === 'closed' || ice === 'failed' || ice === 'closed';
+  }
+
   async startLocalMedia(video: boolean) {
     this.stopLocalMedia();
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -99,7 +106,15 @@ class WebRtcManager {
     };
 
     pc.oniceconnectionstatechange = () => {
-      store.dispatch(addDevLog(`ICE state: ${pc.iceConnectionState}`));
+      const iceSt = pc.iceConnectionState;
+      store.dispatch(addDevLog(`ICE state: ${iceSt}`));
+      if (iceSt === 'connected' || iceSt === 'completed') {
+        store.dispatch(setCallConnectionState('connected'));
+      } else if (iceSt === 'checking') {
+        store.dispatch(setCallConnectionState('connecting'));
+      } else if (iceSt === 'failed') {
+        store.dispatch(setCallConnectionState('failed'));
+      }
     };
 
     this.startStatsLoop();

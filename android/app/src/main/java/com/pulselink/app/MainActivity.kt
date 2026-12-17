@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.1.7") }
+            var serverVersion by remember { mutableStateOf("2.1.8") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var devLogs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -112,9 +112,9 @@ class MainActivity : ComponentActivity() {
                         iceServers = cfg.iceServers
                         serverVersion = cfg.version
                         addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.1.7") {
-                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.7)"
-                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.7")
+                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.1.8") {
+                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.8)"
+                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.8")
                             android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }.onFailure { err ->
@@ -226,10 +226,11 @@ class MainActivity : ComponentActivity() {
                                     activeCallIdRef[0] = cId
                                 }
                                 "call:incoming" -> {
+                                    if (!notifCalls) return@runCatching
                                     incomingCallId = data.optString("callId")
                                     incomingCallType = data.optString("callType", "video")
                                     incomingCaller = ApiClient.parseUser(data.getJSONObject("caller"))
-                                    startRingtone()
+                                    if (notifSound) startRingtone()
                                 }
                                 "call:accepted" -> {
                                     val cId = data.optString("callId")
@@ -316,9 +317,9 @@ class MainActivity : ComponentActivity() {
                     iceServers = cfg.iceServers
                     serverVersion = cfg.version
                     addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                    if (cfg.version.isNotBlank() && cfg.version != "2.1.7") {
-                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.7)"
-                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.7")
+                    if (cfg.version.isNotBlank() && cfg.version != "2.1.8") {
+                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.8)"
+                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.8")
                         android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }.onFailure { err ->
@@ -501,7 +502,12 @@ class MainActivity : ComponentActivity() {
                                             phone = phone,
                                             avatarColor = color
                                         )
-                                    }.onFailure { addDevLog("Profile err: ${it.message}") }
+                                    }.onSuccess {
+                                        android.widget.Toast.makeText(this@MainActivity, "Profil saqlandi!", android.widget.Toast.LENGTH_SHORT).show()
+                                    }.onFailure {
+                                        addDevLog("Profile err: ${it.message}")
+                                        android.widget.Toast.makeText(this@MainActivity, "Xatolik: ${it.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             onUploadAvatar = { fileName, bytes ->
@@ -632,6 +638,7 @@ class MainActivity : ComponentActivity() {
                         IncomingCallDialog(
                             caller = caller,
                             callType = incomingCallType,
+                            avatarUrl = api.resolveMediaUrl(caller.avatarUrl),
                             onAccept = {
                                 stopRingtone()
                                 activeCallPeer = caller
@@ -657,6 +664,7 @@ class MainActivity : ComponentActivity() {
                         ActiveCallScreen(
                             peer = callPeer,
                             callType = activeCallType,
+                            avatarUrl = api.resolveMediaUrl(callPeer.avatarUrl),
                             connectionState = callConnectionState,
                             eglBase = webRtc.eglBase,
                             onLocalRendererReady = {

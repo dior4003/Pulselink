@@ -6,12 +6,16 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 class SignalingClient(
     private val onEvent: (event: String, data: JSONObject) -> Unit,
     private val onConnectionChanged: (connected: Boolean) -> Unit
 ) {
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
     private var webSocket: WebSocket? = null
 
     fun connect(wsUrl: String) {
@@ -45,11 +49,11 @@ class SignalingClient(
         val payload = JSONObject()
             .put("event", event)
             .put("data", data)
-        webSocket?.send(payload.toString())
+        runCatching { webSocket?.send(payload.toString()) }
     }
 
     fun disconnect() {
-        webSocket?.close(1000, "Client closed")
+        runCatching { webSocket?.close(1000, "Client closed") }
         webSocket = null
     }
 }

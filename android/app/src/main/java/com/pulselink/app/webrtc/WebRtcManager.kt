@@ -124,6 +124,12 @@ class WebRtcManager(
         return result
     }
 
+    private fun describeCandidate(sdp: String): String {
+        val typ = Regex("""typ (\w+)""").find(sdp)?.groupValues?.getOrNull(1) ?: "?"
+        val proto = Regex("""candidate:\S+ \d+ (\w+)""").find(sdp)?.groupValues?.getOrNull(1) ?: "?"
+        return "$typ/$proto"
+    }
+
     fun createPeerConnection(customIceServers: List<IceServerConfig> = emptyList(), relayOnly: Boolean = false) {
         runCatching {
             peerConnection?.close()
@@ -147,9 +153,7 @@ class WebRtcManager(
 
         peerConnection = factory.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate) {
-                val typ = Regex("typ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
-                val proto = Regex("candidate:\S+ \d+ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
-                onLog("ICE out: $typ/$proto")
+                onLog("ICE out: ${describeCandidate(candidate.sdp)}")
                 runCatching { onIceCandidate(candidate) }
             }
 
@@ -289,10 +293,9 @@ class WebRtcManager(
                 return
             }
         }
-        val typ = Regex("typ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
-        val proto = Regex("candidate:\S+ \d+ (\w+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "?"
+        val desc = describeCandidate(candidate.sdp)
         val ok = runCatching { peerConnection?.addIceCandidate(candidate) ?: false }.getOrDefault(false)
-        onLog(if (ok) "ICE in: $typ/$proto" else "ICE in FAIL: $typ/$proto")
+        onLog(if (ok) "ICE in: $desc" else "ICE in FAIL: $desc")
     }
 
     private fun flushPendingIce() {

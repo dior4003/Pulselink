@@ -22,6 +22,7 @@ import { UserProfile } from '../models/types';
 class SocketManager {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
 
   connect() {
     this.disconnect();
@@ -41,9 +42,19 @@ class SocketManager {
       store.dispatch(setWsConnected(true));
       store.dispatch(addDevLog('WS connected'));
       this.send('ping', { ts: Date.now() });
+      if (this.pingTimer !== null) window.clearInterval(this.pingTimer);
+      this.pingTimer = window.setInterval(() => {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.send('ping', { ts: Date.now() });
+        }
+      }, 10000);
     };
 
     ws.onclose = () => {
+      if (this.pingTimer !== null) {
+        window.clearInterval(this.pingTimer);
+        this.pingTimer = null;
+      }
       store.dispatch(setWsConnected(false));
       store.dispatch(addDevLog('WS disconnected'));
       if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
@@ -256,6 +267,10 @@ class SocketManager {
   }
 
   disconnect() {
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

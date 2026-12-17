@@ -28,6 +28,7 @@ import org.webrtc.SurfaceViewRenderer
 fun IncomingCallDialog(
     caller: UserProfile,
     callType: String,
+    avatarUrl: String? = null,
     onAccept: () -> Unit,
     onReject: () -> Unit
 ) {
@@ -47,7 +48,7 @@ fun IncomingCallDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                UserAvatar(caller.displayName, caller.avatarColor, online = true, size = 84.dp)
+                UserAvatar(caller.displayName, caller.avatarColor, online = true, size = 84.dp, avatarUrl = avatarUrl)
                 Text(
                     text = if (callType == "video") "VIDEO QO‘NG‘IROQ" else "AUDIO QO‘NG‘IROQ",
                     color = NeonCyan,
@@ -94,6 +95,7 @@ private fun formatCallState(state: String): Pair<String, Color> = when (state.lo
 fun ActiveCallScreen(
     peer: UserProfile,
     callType: String,
+    avatarUrl: String? = null,
     connectionState: String = "calling",
     eglBase: EglBase,
     onLocalRendererReady: (SurfaceViewRenderer) -> Unit,
@@ -180,7 +182,7 @@ fun ActiveCallScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                UserAvatar(peer.displayName, peer.avatarColor, online = true, size = 104.dp)
+                UserAvatar(peer.displayName, peer.avatarColor, online = true, size = 104.dp, avatarUrl = avatarUrl)
                 Text(peer.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(statusLabel, color = statusColor, fontWeight = FontWeight.Medium)
                 if (connectionState.lowercase() == "failed") {

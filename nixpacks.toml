@@ -1,0 +1,11 @@
+[phases.setup]
+nixPkgs = ["nodejs_20"]
+
+[phases.build]
+cmds = [
+  "cd web && npm install --no-bin-links && npm run build",
+  "cd server && npm install"
+]
+
+[start]
+cmd = "cd server && npm start"

@@ -10,13 +10,18 @@ export const CallScreen: React.FC = () => {
   const call = useSelector((s: RootState) => s.call);
   const localRef = useRef<HTMLVideoElement | null>(null);
   const remoteRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (localRef.current) {
       localRef.current.srcObject = WebRtcController.getLocalStream();
     }
+    const remote = WebRtcController.getRemoteStream();
     if (remoteRef.current) {
-      remoteRef.current.srcObject = WebRtcController.getRemoteStream();
+      remoteRef.current.srcObject = remote;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remote;
     }
   }, [call.mediaRev, call.activeCall?.callId]);
 
@@ -65,6 +70,7 @@ export const CallScreen: React.FC = () => {
           className="remote-video"
           style={{ display: callType === 'video' || call.screenSharing ? 'block' : 'none' }}
         />
+        <audio ref={remoteAudioRef} autoPlay playsInline />
         {callType === 'audio' && !call.screenSharing && (
           <div style={{ textAlign: 'center' }}>
             <UserAvatar name={peer.displayName} color={peer.avatarColor} size={110} />

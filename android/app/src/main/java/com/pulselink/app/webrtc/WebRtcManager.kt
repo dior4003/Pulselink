@@ -11,6 +11,7 @@ class WebRtcManager(
     private val context: Context,
     private val onIceCandidate: (IceCandidate) -> Unit,
     private val onRemoteVideoTrack: (VideoTrack) -> Unit,
+    private val onConnectionStateChanged: (String) -> Unit = {},
     private val onLog: (String) -> Unit = {}
 ) {
     val eglBase: EglBase = EglBase.create()
@@ -41,12 +42,16 @@ class WebRtcManager(
         runCatching {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             audioManager.isSpeakerphoneOn = enableVideo
-        }
+        }.onFailure { onLog("AudioManager err: ${it.message}") }
 
         runCatching {
             if (localAudioTrack == null) {
                 val audioSource = factory.createAudioSource(MediaConstraints())
-                localAudioTrack = factory.createAudioTrack("ARDAMSa0", audioSource)
+                localAudioTrack = factory.createAudioTrack("ARDAMSa0", audioSource).apply {
+                    setEnabled(true)
+                }
+            } else {
+                localAudioTrack?.setEnabled(true)
             }
         }.onFailure { onLog("Audio err: ${it.message}") }
 
@@ -61,22 +66,60 @@ class WebRtcManager(
                     val videoSource = factory.createVideoSource(false)
                     videoCapturer?.initialize(surfaceTextureHelper, context, videoSource.capturerObserver)
                     videoCapturer?.startCapture(720, 1280, 30)
-                    localVideoTrack = factory.createVideoTrack("ARDAMSv0", videoSource)
+                    localVideoTrack = factory.createVideoTrack("ARDAMSv0", videoSource).apply {
+                        setEnabled(true)
+                    }
                 }
             }.onFailure { onLog("Video err: ${it.message}") }
         }
 
-        localRenderer?.let { renderer ->
-            mainHandler.post {
-                runCatching {
-                    if (currentLocalRenderer !== renderer) {
-                        currentLocalRenderer?.let { old -> localVideoTrack?.removeSink(old) }
-                        currentLocalRenderer = renderer
-                    }
-                    localVideoTrack?.addSink(renderer)
+        attachLocalRenderer(localRenderer)
+    }
+
+    fun attachLocalRenderer(renderer: SurfaceViewRenderer?) {
+        renderer ?: return
+        mainHandler.post {
+            runCatching {
+                if (currentLocalRenderer !== renderer) {
+                    currentLocalRenderer?.let { old -> localVideoTrack?.removeSink(old) }
+                    currentLocalRenderer = renderer
                 }
+                localVideoTrack?.addSink(renderer)
             }
         }
+    }
+
+    private fun buildIceServers(customIceServers: List<IceServerConfig>): List<PeerConnection.IceServer> {
+        val result = mutableListOf<PeerConnection.IceServer>()
+        val seen = mutableSetOf<String>()
+
+        fun addServer(url: String, username: String? = null, credential: String? = null) {
+            val clean = url.trim()
+            if (clean.isEmpty() || !seen.add(clean)) return
+            val server = PeerConnection.IceServer.builder(clean).apply {
+                if (!username.isNullOrEmpty()) setUsername(username)
+                if (!credential.isNullOrEmpty()) setPassword(credential)
+            }.createIceServer()
+            result.add(server)
+        }
+
+        if (customIceServers.isNotEmpty()) {
+            for (cfg in customIceServers) {
+                addServer(cfg.urls, cfg.username, cfg.credential)
+                // If only TLS TURN (turns:...:443) is supplied, add plain UDP/TCP fallbacks for mobile networks
+                val lower = cfg.urls.lowercase()
+                if (lower.startsWith("turns:") && lower.contains("relay.metered.ca")) {
+                    val host = cfg.urls.substringAfter("turns:").substringBefore(":").substringBefore("?")
+                    addServer("turn:$host:80", cfg.username, cfg.credential)
+                    addServer("turn:$host:80?transport=tcp", cfg.username, cfg.credential)
+                    addServer("turn:$host:443", cfg.username, cfg.credential)
+                }
+            }
+        } else {
+            addServer("stun:stun.l.google.com:19302")
+            addServer("stun:stun1.l.google.com:19302")
+        }
+        return result
     }
 
     fun createPeerConnection(customIceServers: List<IceServerConfig> = emptyList()) {
@@ -87,34 +130,27 @@ class WebRtcManager(
         hasRemoteDescription = false
         synchronized(pendingIce) { pendingIce.clear() }
 
-        val iceServers = if (customIceServers.isNotEmpty()) {
-            customIceServers.map { cfg ->
-                PeerConnection.IceServer.builder(cfg.urls).apply {
-                    if (!cfg.username.isNullOrEmpty()) setUsername(cfg.username)
-                    if (!cfg.credential.isNullOrEmpty()) setPassword(cfg.credential)
-                }.createIceServer()
-            }
-        } else {
-            listOf(
-                PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-                PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-            )
-        }
+        val iceServers = buildIceServers(customIceServers)
         onLog("RTC ICE count=${iceServers.size}")
+        notifyState("connecting")
 
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             iceTransportsType = PeerConnection.IceTransportsType.ALL
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
         }
 
         peerConnection = factory.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate) {
+                onLog("RTC local ICE: ${candidate.sdpMid ?: "null"}")
                 runCatching { onIceCandidate(candidate) }
             }
 
             override fun onTrack(transceiver: RtpTransceiver?) {
                 val track = transceiver?.receiver?.track()
+                onLog("RTC remote track: ${track?.kind()}")
                 if (track is VideoTrack) {
                     mainHandler.post { runCatching { onRemoteVideoTrack(track) } }
                 }
@@ -125,15 +161,37 @@ class WebRtcManager(
             }
 
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {
-                onLog("RTC ice=${s?.name}")
+                val name = s?.name ?: return
+                onLog("RTC ice=$name")
+                when (s) {
+                    PeerConnection.IceConnectionState.CHECKING -> notifyState("checking")
+                    PeerConnection.IceConnectionState.CONNECTED,
+                    PeerConnection.IceConnectionState.COMPLETED -> notifyState("connected")
+                    PeerConnection.IceConnectionState.DISCONNECTED -> notifyState("disconnected")
+                    PeerConnection.IceConnectionState.FAILED -> notifyState("failed")
+                    PeerConnection.IceConnectionState.CLOSED -> notifyState("closed")
+                    else -> {}
+                }
             }
 
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
-                onLog("RTC conn=${newState?.name}")
+                val name = newState?.name ?: return
+                onLog("RTC conn=$name")
+                when (newState) {
+                    PeerConnection.PeerConnectionState.CONNECTING -> notifyState("connecting")
+                    PeerConnection.PeerConnectionState.CONNECTED -> notifyState("connected")
+                    PeerConnection.PeerConnectionState.DISCONNECTED -> notifyState("disconnected")
+                    PeerConnection.PeerConnectionState.FAILED -> notifyState("failed")
+                    PeerConnection.PeerConnectionState.CLOSED -> notifyState("closed")
+                    else -> {}
+                }
+            }
+
+            override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {
+                onLog("RTC gather=${s?.name}")
             }
 
             override fun onIceConnectionReceivingChange(p0: Boolean) {}
-            override fun onIceGatheringChange(p0: PeerConnection.IceGatheringState?) {}
             override fun onIceCandidatesRemoved(p0: Array<out IceCandidate>?) {}
             override fun onAddStream(p0: MediaStream?) {}
             override fun onRemoveStream(p0: MediaStream?) {}
@@ -145,25 +203,34 @@ class WebRtcManager(
         runCatching {
             localAudioTrack?.let { peerConnection?.addTrack(it, listOf("ARDAMS")) }
             localVideoTrack?.let { peerConnection?.addTrack(it, listOf("ARDAMS")) }
-        }
+        }.onFailure { onLog("addTrack err: ${it.message}") }
+    }
+
+    private fun notifyState(state: String) {
+        mainHandler.post { runCatching { onConnectionStateChanged(state) } }
     }
 
     fun createOffer(onCreated: (SessionDescription) -> Unit) {
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", if (localVideoTrack != null) "true" else "false"))
         }
         runCatching {
             peerConnection?.createOffer(object : SdpAdapter() {
                 override fun onCreateSuccess(sdp: SessionDescription) {
                     peerConnection?.setLocalDescription(object : SdpAdapter() {
-                        override fun onSetFailure(err: String?) { onLog("setLocalOffer fail: $err") }
+                        override fun onSetSuccess() {
+                            onLog("setLocalOffer ok")
+                            onCreated(peerConnection?.localDescription ?: sdp)
+                        }
+                        override fun onSetFailure(err: String?) {
+                            onLog("setLocalOffer fail: $err")
+                        }
                     }, sdp)
-                    onCreated(sdp)
                 }
                 override fun onCreateFailure(err: String?) { onLog("createOffer fail: $err") }
             }, constraints)
-        }
+        }.onFailure { onLog("createOffer exc: ${it.message}") }
     }
 
     fun handleRemoteOffer(sdp: SessionDescription, onAnswerCreated: (SessionDescription) -> Unit) {
@@ -174,33 +241,40 @@ class WebRtcManager(
         runCatching {
             peerConnection?.setRemoteDescription(object : SdpAdapter() {
                 override fun onSetSuccess() {
+                    onLog("setRemoteOffer ok")
                     hasRemoteDescription = true
                     flushPendingIce()
                     peerConnection?.createAnswer(object : SdpAdapter() {
                         override fun onCreateSuccess(answer: SessionDescription) {
                             peerConnection?.setLocalDescription(object : SdpAdapter() {
-                                override fun onSetFailure(err: String?) { onLog("setLocalAns fail: $err") }
+                                override fun onSetSuccess() {
+                                    onLog("setLocalAns ok")
+                                    onAnswerCreated(peerConnection?.localDescription ?: answer)
+                                }
+                                override fun onSetFailure(err: String?) {
+                                    onLog("setLocalAns fail: $err")
+                                }
                             }, answer)
-                            onAnswerCreated(answer)
                         }
                         override fun onCreateFailure(err: String?) { onLog("createAns fail: $err") }
                     }, constraints)
                 }
                 override fun onSetFailure(err: String?) { onLog("setRemoteOffer fail: $err") }
             }, sdp)
-        }
+        }.onFailure { onLog("handleRemoteOffer exc: ${it.message}") }
     }
 
     fun handleRemoteAnswer(sdp: SessionDescription) {
         runCatching {
             peerConnection?.setRemoteDescription(object : SdpAdapter() {
                 override fun onSetSuccess() {
+                    onLog("setRemoteAns ok")
                     hasRemoteDescription = true
                     flushPendingIce()
                 }
                 override fun onSetFailure(err: String?) { onLog("setRemoteAns fail: $err") }
             }, sdp)
-        }
+        }.onFailure { onLog("handleRemoteAnswer exc: ${it.message}") }
     }
 
     fun addIceCandidate(candidate: IceCandidate) {
@@ -210,7 +284,8 @@ class WebRtcManager(
                 return
             }
         }
-        runCatching { peerConnection?.addIceCandidate(candidate) }
+        val ok = runCatching { peerConnection?.addIceCandidate(candidate) ?: false }.getOrDefault(false)
+        if (!ok) onLog("addIce fail: ${candidate.sdpMid ?: "null"}")
     }
 
     private fun flushPendingIce() {
@@ -220,7 +295,8 @@ class WebRtcManager(
             pendingIce.clear()
         }
         for (c in copy) {
-            runCatching { peerConnection?.addIceCandidate(c) }
+            val ok = runCatching { peerConnection?.addIceCandidate(c) ?: false }.getOrDefault(false)
+            if (!ok) onLog("flushIce fail: ${c.sdpMid ?: "null"}")
         }
     }
 
@@ -262,6 +338,7 @@ class WebRtcManager(
             audioManager.mode = AudioManager.MODE_NORMAL
             audioManager.isSpeakerphoneOn = false
         }
+        notifyState("closed")
     }
 
     private open class SdpAdapter : SdpObserver {

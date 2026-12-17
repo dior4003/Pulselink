@@ -98,6 +98,10 @@ class WebRtcManager {
       }
     };
 
+    pc.oniceconnectionstatechange = () => {
+      store.dispatch(addDevLog(`ICE state: ${pc.iceConnectionState}`));
+    };
+
     this.startStatsLoop();
     return pc;
   }
@@ -106,14 +110,14 @@ class WebRtcManager {
     if (!this.pc) throw new Error('PeerConnection yo‘q');
     const offer = await this.pc.createOffer();
     await this.pc.setLocalDescription(offer);
-    return offer;
+    return this.pc.localDescription || offer;
   }
 
   async createIceRestartOffer(): Promise<RTCSessionDescriptionInit | null> {
     if (!this.pc) return null;
     const offer = await this.pc.createOffer({ iceRestart: true });
     await this.pc.setLocalDescription(offer);
-    return offer;
+    return this.pc.localDescription || offer;
   }
 
   async handleOffer(sdp: RTCSessionDescriptionInit): Promise<RTCSessionDescriptionInit> {
@@ -122,7 +126,7 @@ class WebRtcManager {
     await this.flushPendingIce();
     const answer = await this.pc.createAnswer();
     await this.pc.setLocalDescription(answer);
-    return answer;
+    return this.pc.localDescription || answer;
   }
 
   async handleAnswer(sdp: RTCSessionDescriptionInit) {

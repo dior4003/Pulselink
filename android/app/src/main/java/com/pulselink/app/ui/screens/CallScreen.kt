@@ -80,10 +80,21 @@ fun IncomingCallDialog(
     }
 }
 
+private fun formatCallState(state: String): Pair<String, Color> = when (state.lowercase()) {
+    "connected" -> "Ulandi" to EmeraldAccept
+    "checking" -> "ICE tekshirilmoqda..." to NeonCyan
+    "connecting" -> "Ulanmoqda..." to NeonCyan
+    "disconnected" -> "Aloqa uzildi..." to Color(0xFFF59E0B)
+    "failed" -> "Ulanish xatosi (TURN/tarmoq)" to RoseDanger
+    "closed" -> "Yakunlandi" to Color(0xFF94A3B8)
+    else -> "Qo‘ng‘iroq qilinmoqda..." to Color(0xFF94A3B8)
+}
+
 @Composable
 fun ActiveCallScreen(
     peer: UserProfile,
     callType: String,
+    connectionState: String = "calling",
     eglBase: EglBase,
     onLocalRendererReady: (SurfaceViewRenderer) -> Unit,
     onRemoteRendererReady: (SurfaceViewRenderer) -> Unit,
@@ -99,6 +110,7 @@ fun ActiveCallScreen(
 
     var localView by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
     var remoteView by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    val (statusLabel, statusColor) = formatCallState(connectionState)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -140,6 +152,21 @@ fun ActiveCallScreen(
                     .size(width = 110.dp, height = 160.dp)
                     .clip(RoundedCornerShape(16.dp))
             )
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 56.dp, start = 16.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xAA0F172A)
+            ) {
+                Text(
+                    text = statusLabel,
+                    color = statusColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
         } else {
             Column(
                 modifier = Modifier.align(Alignment.Center),
@@ -148,7 +175,7 @@ fun ActiveCallScreen(
             ) {
                 UserAvatar(peer.displayName, peer.avatarColor, online = true, size = 104.dp)
                 Text(peer.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("Ovozli aloqa faol", color = Color(0xFF94A3B8))
+                Text(statusLabel, color = statusColor, fontWeight = FontWeight.Medium)
             }
         }
 

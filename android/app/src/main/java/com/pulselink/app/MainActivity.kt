@@ -19,11 +19,13 @@ import com.pulselink.app.network.SignalingClient
 import com.pulselink.app.ui.screens.*
 import com.pulselink.app.ui.theme.PulseLinkTheme
 import com.pulselink.app.webrtc.WebRtcManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.webrtc.IceCandidate
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 
 class MainActivity : ComponentActivity() {
 
@@ -65,11 +67,12 @@ class MainActivity : ComponentActivity() {
             val credentialManager = remember { CredentialManager.create(this) }
 
             var currentUser by remember { mutableStateOf<UserProfile?>(null) }
+            var isCheckingSession by remember { mutableStateOf(session.token.isNotEmpty()) }
             var authError by remember { mutableStateOf<String?>(null) }
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.1.2") }
+            var serverVersion by remember { mutableStateOf("2.1.5") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var devLogs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -89,6 +92,7 @@ class MainActivity : ComponentActivity() {
             var activeCallPeer by remember { mutableStateOf<UserProfile?>(null) }
             var activeCallId by remember { mutableStateOf<String?>(null) }
             var activeCallType by remember { mutableStateOf("video") }
+            var callConnectionState by remember { mutableStateOf("calling") }
             var localRenderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
             var remoteRenderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
 
@@ -96,8 +100,30 @@ class MainActivity : ComponentActivity() {
                 devLogs = (listOf(line) + devLogs).take(30)
             }
 
+            fun refreshConfig(checkVersion: Boolean = false) {
+                scope.launch {
+                    runCatching {
+                        val cfg = api.getConfig()
+                        dbEngine = cfg.database
+                        iceServers = cfg.iceServers
+                        serverVersion = cfg.version
+                        addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
+                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.1.5") {
+                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.5)"
+                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.5")
+                            android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }.onFailure { err ->
+                        addDevLog("CFG err: ${err.message}")
+                    }
+                }
+            }
+
             val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
             val webRtcRef = remember { arrayOfNulls<WebRtcManager>(1) }
+            val activeCallPeerIdRef = remember { arrayOfNulls<String>(1) }
+            val activeCallIdRef = remember { arrayOfNulls<String>(1) }
+            val pendingRemoteVideoTrackRef = remember { arrayOfNulls<VideoTrack>(1) }
 
             fun refreshLists() {
                 scope.launch {
@@ -116,6 +142,10 @@ class MainActivity : ComponentActivity() {
                 incomingCallId = null
                 activeCallPeer = null
                 activeCallId = null
+                activeCallPeerIdRef[0] = null
+                activeCallIdRef[0] = null
+                pendingRemoteVideoTrackRef[0] = null
+                callConnectionState = "calling"
                 refreshLists()
             }
 
@@ -123,8 +153,8 @@ class MainActivity : ComponentActivity() {
                 WebRtcManager(
                     context = this,
                     onIceCandidate = { cand ->
-                        val targetId = activeCallPeer?.id ?: return@WebRtcManager
-                        val cId = activeCallId ?: return@WebRtcManager
+                        val targetId = activeCallPeerIdRef[0] ?: activeCallPeer?.id ?: return@WebRtcManager
+                        val cId = activeCallIdRef[0] ?: activeCallId ?: return@WebRtcManager
                         signalingRef[0]?.send(
                             "call:ice",
                             JSONObject()
@@ -133,14 +163,23 @@ class MainActivity : ComponentActivity() {
                                 .put(
                                     "candidate",
                                     JSONObject()
-                                        .put("sdpMid", cand.sdpMid)
+                                        .put("sdpMid", cand.sdpMid ?: JSONObject.NULL)
                                         .put("sdpMLineIndex", cand.sdpMLineIndex)
                                         .put("candidate", cand.sdp)
                                 )
                         )
                     },
                     onRemoteVideoTrack = { track ->
-                        remoteRenderer?.let { runCatching { track.addSink(it) } }
+                        pendingRemoteVideoTrackRef[0] = track
+                        val view = remoteRenderer
+                        if (view != null) {
+                            runCatching { track.addSink(view) }
+                        } else {
+                            addDevLog("RTC remote video cached (waiting for renderer)")
+                        }
+                    },
+                    onConnectionStateChanged = { st ->
+                        scope.launch { callConnectionState = st }
                     },
                     onLog = { line ->
                         scope.launch { addDevLog(line) }
@@ -177,7 +216,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 "presence:update" -> refreshLists()
-                                "call:created" -> activeCallId = data.optString("callId")
+                                "call:created" -> {
+                                    val cId = data.optString("callId")
+                                    activeCallId = cId
+                                    activeCallIdRef[0] = cId
+                                }
                                 "call:incoming" -> {
                                     incomingCallId = data.optString("callId")
                                     incomingCallType = data.optString("callType", "video")
@@ -185,14 +228,19 @@ class MainActivity : ComponentActivity() {
                                     startRingtone()
                                 }
                                 "call:accepted" -> {
-                                    activeCallId = data.optString("callId")
+                                    val cId = data.optString("callId")
+                                    activeCallId = cId
+                                    activeCallIdRef[0] = cId
+                                    if (iceServers.isEmpty()) {
+                                        runCatching { iceServers = api.getConfig().iceServers }
+                                    }
                                     webRtc.createPeerConnection(iceServers)
                                     webRtc.createOffer { sdp ->
                                         signalingRef[0]?.send(
                                             "call:offer",
                                             JSONObject()
-                                                .put("targetId", activeCallPeer?.id)
-                                                .put("callId", activeCallId)
+                                                .put("targetId", activeCallPeerIdRef[0] ?: activeCallPeer?.id)
+                                                .put("callId", activeCallIdRef[0] ?: activeCallId)
                                                 .put(
                                                     "sdp",
                                                     JSONObject()
@@ -209,6 +257,9 @@ class MainActivity : ComponentActivity() {
                                         SessionDescription.Type.fromCanonicalForm(sdpObj.getString("type")),
                                         sdpObj.getString("sdp")
                                     )
+                                    if (iceServers.isEmpty()) {
+                                        runCatching { iceServers = api.getConfig().iceServers }
+                                    }
                                     webRtc.createPeerConnection(iceServers)
                                     webRtc.handleRemoteOffer(sdp) { answer ->
                                         signalingRef[0]?.send(
@@ -235,7 +286,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 "call:ice" -> {
                                     val c = data.optJSONObject("candidate") ?: return@runCatching
-                                    val sdpMid = c.optString("sdpMid", "")
+                                    val sdpMidRaw = c.opt("sdpMid")
+                                    val sdpMid = if (sdpMidRaw == null || sdpMidRaw == JSONObject.NULL) null else sdpMidRaw.toString()
                                     val sdpMLineIndex = c.optInt("sdpMLineIndex", 0)
                                     val candStr = c.optString("candidate", "")
                                     if (candStr.isNotEmpty()) {
@@ -253,16 +305,20 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
+                val startedAt = System.currentTimeMillis()
                 runCatching {
                     val cfg = api.getConfig()
                     dbEngine = cfg.database
                     iceServers = cfg.iceServers
                     serverVersion = cfg.version
-                    if (cfg.version.isNotBlank() && cfg.version != "2.1.2") {
-                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.2)"
-                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.2")
+                    addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
+                    if (cfg.version.isNotBlank() && cfg.version != "2.1.5") {
+                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.1.5)"
+                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.1.5")
                         android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                     }
+                }.onFailure { err ->
+                    addDevLog("CFG err: ${err.message}")
                 }
                 if (session.token.isNotEmpty()) {
                     runCatching { api.getMe() }
@@ -275,7 +331,10 @@ class MainActivity : ComponentActivity() {
                             session.clearAuth()
                             api.token = ""
                         }
+                    val elapsed = System.currentTimeMillis() - startedAt
+                    if (elapsed < 700L) delay(700L - elapsed)
                 }
+                isCheckingSession = false
             }
 
             PulseLinkTheme(darkTheme = isDarkTheme) {
@@ -303,13 +362,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val user = currentUser
-                if (user == null) {
+                if (isCheckingSession) {
+                    LoadingScreen(statusText = "Hisobingiz tekshirilmoqda...")
+                } else if (user == null) {
                     AuthScreen(
                         serverUrl = serverUrl,
                         onServerUrlChange = {
                             serverUrl = it
                             session.serverUrl = it
                             api.updateBaseUrl(it)
+                            refreshConfig(checkVersion = false)
                         },
                         onLogin = { identifier, password ->
                             scope.launch {
@@ -320,6 +382,7 @@ class MainActivity : ComponentActivity() {
                                         api.token = res.token
                                         session.token = res.token
                                         currentUser = res.user
+                                        refreshConfig(checkVersion = false)
                                         signaling.connect(api.getWsUrl())
                                         refreshLists()
                                     }
@@ -336,6 +399,7 @@ class MainActivity : ComponentActivity() {
                                         api.token = res.token
                                         session.token = res.token
                                         currentUser = res.user
+                                        refreshConfig(checkVersion = false)
                                         signaling.connect(api.getWsUrl())
                                         refreshLists()
                                     }
@@ -460,7 +524,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onStartAudioCall = {
                                 activeCallPeer = peer
+                                activeCallPeerIdRef[0] = peer.id
                                 activeCallType = "audio"
+                                callConnectionState = "calling"
                                 webRtc.startLocalMedia(false, null)
                                 signaling.send(
                                     "call:invite",
@@ -469,7 +535,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onStartVideoCall = {
                                 activeCallPeer = peer
+                                activeCallPeerIdRef[0] = peer.id
                                 activeCallType = "video"
+                                callConnectionState = "calling"
                                 webRtc.startLocalMedia(true, localRenderer)
                                 signaling.send(
                                     "call:invite",
@@ -486,8 +554,11 @@ class MainActivity : ComponentActivity() {
                             onAccept = {
                                 stopRingtone()
                                 activeCallPeer = caller
+                                activeCallPeerIdRef[0] = caller.id
                                 activeCallId = incomingCallId
+                                activeCallIdRef[0] = incomingCallId
                                 activeCallType = incomingCallType
+                                callConnectionState = "connecting"
                                 incomingCaller = null
                                 webRtc.startLocalMedia(activeCallType == "video", localRenderer)
                                 signaling.send("call:accept", JSONObject().put("callId", activeCallId))
@@ -505,14 +576,20 @@ class MainActivity : ComponentActivity() {
                         ActiveCallScreen(
                             peer = callPeer,
                             callType = activeCallType,
+                            connectionState = callConnectionState,
                             eglBase = webRtc.eglBase,
                             onLocalRendererReady = {
                                 localRenderer = it
                                 if (activeCallType == "video") {
-                                    webRtc.startLocalMedia(true, it)
+                                    webRtc.attachLocalRenderer(it)
                                 }
                             },
-                            onRemoteRendererReady = { remoteRenderer = it },
+                            onRemoteRendererReady = { view ->
+                                remoteRenderer = view
+                                pendingRemoteVideoTrackRef[0]?.let { track ->
+                                    runCatching { track.addSink(view) }
+                                }
+                            },
                             onToggleMic = { webRtc.setAudioEnabled(it) },
                             onToggleCam = { webRtc.setVideoEnabled(it) },
                             onToggleSpeaker = { webRtc.setSpeakerphone(it) },

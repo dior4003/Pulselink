@@ -17,12 +17,26 @@ function getIceServers() {
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ];
+  const seen = new Set(servers.map((s) => s.urls));
+  const addTurn = (url) => {
+    const clean = String(url || '').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    const turn = { urls: clean };
+    if (process.env.TURN_USERNAME) turn.username = process.env.TURN_USERNAME;
+    if (process.env.TURN_CREDENTIAL) turn.credential = process.env.TURN_CREDENTIAL;
+    servers.push(turn);
+  };
   if (process.env.TURN_URL) {
     process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean).forEach((url) => {
-      const turn = { urls: url };
-      if (process.env.TURN_USERNAME) turn.username = process.env.TURN_USERNAME;
-      if (process.env.TURN_CREDENTIAL) turn.credential = process.env.TURN_CREDENTIAL;
-      servers.push(turn);
+      addTurn(url);
+      const lower = url.toLowerCase();
+      if (lower.startsWith('turns:') && lower.includes('relay.metered.ca')) {
+        const host = url.slice(6).split(':')[0].split('?')[0];
+        addTurn(`turn:${host}:80`);
+        addTurn(`turn:${host}:80?transport=tcp`);
+        addTurn(`turn:${host}:443`);
+      }
     });
   }
   return servers;

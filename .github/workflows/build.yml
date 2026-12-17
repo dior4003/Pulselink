@@ -1,0 +1,112 @@
+name: Build Android, Web, React Native & Server
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  server-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Server bog'liqliklari va testlari
+        working-directory: server
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Web (React + Vite) typecheck va build
+        working-directory: web
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulselink-web-dist
+          path: web/dist
+
+  react-native-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: React Native (Expo) TypeScript tekshiruvi
+        working-directory: react-native
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+
+  build:
+    needs: [server-check, web-build, react-native-check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Versiya mosligini tekshirish
+        id: ver
+        run: |
+          PKG_VER=$(node -p "require('./server/package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v*.*.* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            if [[ "$TAG_VER" != "$PKG_VER" ]]; then
+              echo "XATO: Git tegi ($TAG_VER) va server/package.json ($PKG_VER) versiyalari mos emas!"
+              exit 1
+            fi
+            IS_RELEASE=true
+          else
+            IS_RELEASE=false
+          fi
+          echo "name=$PKG_VER" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Versiya: $PKG_VER (release: $IS_RELEASE)"
+
+      - name: Build debug APK
+        working-directory: android
+        env:
+          APP_VERSION_NAME: ${{ steps.ver.outputs.name }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: APK'ni versiya nomi bilan ko'chirish
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+             "dist/pulselink-${{ steps.ver.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulselink-${{ steps.ver.outputs.name }}
+          path: dist/pulselink-${{ steps.ver.outputs.name }}.apk
+
+      - name: GitHub Actions Release
+        if: steps.ver.outputs.is_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "PulseLink v${{ steps.ver.outputs.name }}"
+          files: dist/pulselink-${{ steps.ver.outputs.name }}.apk
+          generate_release_notes: true

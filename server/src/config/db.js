@@ -28,6 +28,7 @@ const dbConfig = {
   waitForConnections: true,
   connectionLimit: 10,
   charset: 'utf8mb4',
+  allowPublicKeyRetrieval: true,
 };
 
 let pool;
@@ -42,6 +43,7 @@ async function initDatabase() {
         user: dbConfig.user,
         password: dbConfig.password,
         charset: 'utf8mb4',
+        allowPublicKeyRetrieval: true,
       });
       await conn.query(
         `CREATE DATABASE IF NOT EXISTS ${mysql.escapeId(dbConfig.database)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`

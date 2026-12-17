@@ -1,11 +1,30 @@
 const mysql = require('mysql2/promise');
 
+function parseDbUrl() {
+  const urlStr = process.env.MYSQL_URL || process.env.DATABASE_URL;
+  if (!urlStr) return null;
+  try {
+    const u = new URL(urlStr);
+    return {
+      host: u.hostname,
+      port: Number(u.port || 3306),
+      user: decodeURIComponent(u.username || 'root'),
+      password: decodeURIComponent(u.password || ''),
+      database: u.pathname ? u.pathname.replace(/^\//, '') : 'railway'
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+const parsed = parseDbUrl();
+
 const dbConfig = {
-  host: process.env.DB_HOST || '127.0.0.1',
-  port: Number(process.env.DB_PORT || 3306),
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'pulselink',
+  host: parsed?.host || process.env.DB_HOST || '127.0.0.1',
+  port: Number(parsed?.port || process.env.DB_PORT || 3306),
+  user: parsed?.user || process.env.DB_USER || 'root',
+  password: parsed?.password || process.env.DB_PASSWORD || '',
+  database: parsed?.database || process.env.DB_NAME || 'pulselink',
   waitForConnections: true,
   connectionLimit: 10,
   charset: 'utf8mb4',

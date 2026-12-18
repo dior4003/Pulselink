@@ -47,6 +47,10 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("notif_sound", true)
         set(value) = prefs.edit().putBoolean("notif_sound", value).apply()
 
+    var appLanguage: String
+        get() = prefs.getString("app_language", "uz") ?: "uz"
+        set(value) = prefs.edit().putString("app_language", value).apply()
+
     fun clearAuth() {
         prefs.edit().remove("token").apply()
     }

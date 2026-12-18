@@ -166,7 +166,7 @@ const UserModel = {
   },
 
   async updatePassword(userId, passwordHash) {
-    await getPool().query(`UPDATE users SET password_hash = ? WHERE id = ?`, [passwordHash, userId]);
+    await getPool().query(`UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?`, [passwordHash, userId]);
   },
 
   async createResetCode(userId, code) {

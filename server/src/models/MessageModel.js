@@ -16,6 +16,8 @@ function mapMessage(row) {
     type: row.type || 'text',
     mediaUrl: row.media_url || null,
     status: row.status,
+    editedAt: row.edited_at || null,
+    replyToId: row.reply_to_id || null,
     createdAt: row.created_at,
   };
 }
@@ -61,12 +63,59 @@ const MessageModel = {
       message: mapMessage(r),
       peer: {
         id: r.peer_id,
-        email: r.peer_email,
         username: r.peer_username || '',
         displayName: r.peer_display_name,
         avatarColor: r.peer_avatar_color || '#6366F1',
       },
     }));
+  },
+
+
+  async editMessage(messageId, senderId, newText) {
+    const clean = String(newText || '').trim().slice(0, 4000);
+    if (!clean) return null;
+    const [res] = await getPool().query(
+      `UPDATE messages SET text = ?, edited_at = NOW() WHERE id = ? AND sender_id = ?`,
+      [clean, messageId, senderId]
+    );
+    if (!res.affectedRows) return null;
+    const [rows] = await getPool().query(`SELECT * FROM messages WHERE id = ? LIMIT 1`, [messageId]);
+    return mapMessage(rows[0]);
+  },
+
+  async deleteMessage(messageId, senderId) {
+    const [rows] = await getPool().query(
+      `SELECT id, sender_id, receiver_id FROM messages WHERE id = ? AND sender_id = ? LIMIT 1`,
+      [messageId, senderId]
+    );
+    if (!rows.length) return null;
+    await getPool().query(`DELETE FROM messages WHERE id = ? AND sender_id = ?`, [messageId, senderId]);
+    return rows[0];
+  },
+
+  async toggleReaction(messageId, userId, emoji) {
+    const cleanEmoji = String(emoji || '').trim().slice(0, 16);
+    if (!cleanEmoji) return [];
+    const [existing] = await getPool().query(
+      `SELECT 1 FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ? LIMIT 1`,
+      [messageId, userId, cleanEmoji]
+    );
+    if (existing.length) {
+      await getPool().query(
+        `DELETE FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?`,
+        [messageId, userId, cleanEmoji]
+      );
+    } else {
+      await getPool().query(
+        `INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (?, ?, ?)`,
+        [messageId, userId, cleanEmoji]
+      );
+    }
+    const [rows] = await getPool().query(
+      `SELECT user_id AS userId, emoji FROM message_reactions WHERE message_id = ? ORDER BY created_at ASC`,
+      [messageId]
+    );
+    return rows;
   },
 
   async markRead(userId, peerId) {

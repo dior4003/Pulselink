@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.2.5") }
+            var serverVersion by remember { mutableStateOf("2.3.0") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
@@ -254,6 +254,27 @@ class MainActivity : ComponentActivity() {
                     },
                     onLog = { line ->
                         scope.launch { addDevLog(line) }
+                    },
+                    onIceRestartNeeded = {
+                        val targetId = activeCallPeerIdRef[0] ?: activeCallPeer?.id
+                        val cId = activeCallIdRef[0] ?: activeCallId
+                        if (targetId != null && cId != null) {
+                            webRtcRef[0]?.restartIceOffer { sdp ->
+                                signalingRef[0]?.send(
+                                    "call:offer",
+                                    JSONObject()
+                                        .put("targetId", targetId)
+                                        .put("callId", cId)
+                                        .put("iceRestart", true)
+                                        .put(
+                                            "sdp",
+                                            JSONObject()
+                                                .put("type", sdp.type.canonicalForm())
+                                                .put("sdp", sdp.description)
+                                        )
+                                )
+                            }
+                        }
                     }
                 ).also { webRtcRef[0] = it }
             }

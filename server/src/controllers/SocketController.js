@@ -148,7 +148,7 @@ function attachWebSocket(wss) {
           const msg = await MessageModel.create({
             senderId: user.id,
             receiverId,
-            text: String(text || '').trim(),
+            text: String(text || '').trim().slice(0, 4000),
             type: type || 'text',
             mediaUrl: mediaUrl || null,
           });
@@ -168,6 +168,33 @@ function attachWebSocket(wss) {
           if (data.peerId) {
             await MessageModel.markRead(user.id, data.peerId);
             sendToUser(data.peerId, 'chat:read', { byUserId: user.id });
+          }
+          break;
+        case 'chat:edit':
+          if (data.id && data.text) {
+            const edited = await MessageModel.editMessage(String(data.id), user.id, String(data.text));
+            if (edited) {
+              sendToUser(edited.senderId, 'chat:edit', edited);
+              sendToUser(edited.receiverId, 'chat:edit', edited);
+            }
+          }
+          break;
+        case 'chat:delete':
+          if (data.id) {
+            const deleted = await MessageModel.deleteMessage(String(data.id), user.id);
+            if (deleted) {
+              sendToUser(deleted.sender_id, 'chat:delete', { id: deleted.id });
+              sendToUser(deleted.receiver_id, 'chat:delete', { id: deleted.id });
+            }
+          }
+          break;
+        case 'chat:reaction':
+          if (data.messageId && data.emoji) {
+            const reactions = await MessageModel.toggleReaction(String(data.messageId), user.id, String(data.emoji));
+            if (data.peerId) {
+              sendToUser(user.id, 'chat:reaction', { messageId: data.messageId, reactions });
+              sendToUser(data.peerId, 'chat:reaction', { messageId: data.messageId, reactions });
+            }
           }
           break;
         case 'call:invite': {

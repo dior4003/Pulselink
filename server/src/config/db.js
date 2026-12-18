@@ -84,6 +84,7 @@ async function initDatabase() {
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_banned TINYINT(1) NOT NULL DEFAULT 0`).catch(() => {});
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_until DATETIME NULL`).catch(() => {});
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS warnings_count INT NOT NULL DEFAULT 0`).catch(() => {});
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0`).catch(() => {});
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS password_resets (
@@ -130,6 +131,21 @@ async function initDatabase() {
       FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await pool.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at DATETIME NULL`).catch(() => {});
+  await pool.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id CHAR(36) NULL`).catch(() => {});
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      message_id CHAR(36) NOT NULL,
+      user_id CHAR(36) NOT NULL,
+      emoji VARCHAR(16) NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (message_id, user_id, emoji),
+      FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `).catch(() => {});
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS calls (

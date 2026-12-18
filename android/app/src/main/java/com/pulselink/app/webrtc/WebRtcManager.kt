@@ -12,7 +12,8 @@ class WebRtcManager(
     private val onIceCandidate: (IceCandidate) -> Unit,
     private val onRemoteVideoTrack: (VideoTrack) -> Unit,
     private val onConnectionStateChanged: (String) -> Unit = {},
-    private val onLog: (String) -> Unit = {}
+    private val onLog: (String) -> Unit = {},
+    private val onIceRestartNeeded: () -> Unit = {}
 ) {
     val eglBase: EglBase = EglBase.create()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -46,7 +47,13 @@ class WebRtcManager(
 
         runCatching {
             if (localAudioTrack == null) {
-                val audioSource = factory.createAudioSource(MediaConstraints())
+                val audioConstraints = MediaConstraints().apply {
+                    mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+                    mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
+                }
+                val audioSource = factory.createAudioSource(audioConstraints)
                 localAudioTrack = factory.createAudioTrack("ARDAMSa0", audioSource).apply {
                     setEnabled(true)
                 }
@@ -124,6 +131,7 @@ class WebRtcManager(
     private var currentQualityMode = "HD"
     private var goodNetworkTicks = 0
     private var statsRunnable: Runnable? = null
+    private var disconnectRunnable: Runnable? = null
 
     private fun patchOpusSdp(sdp: String): String {
         val m = Regex("""a=rtpmap:(\d+) opus/48000/2""", RegexOption.IGNORE_CASE).find(sdp) ?: return sdp
@@ -289,7 +297,19 @@ class WebRtcManager(
                         notifyState("connected")
                         mainHandler.post { startAdaptiveStatsLoop() }
                     }
-                    PeerConnection.IceConnectionState.DISCONNECTED -> notifyState("disconnected")
+                    PeerConnection.IceConnectionState.DISCONNECTED -> {
+                        notifyState("disconnected")
+                        disconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val dr = Runnable {
+                            val st = peerConnection?.iceConnectionState()
+                            if (st == PeerConnection.IceConnectionState.DISCONNECTED) {
+                                onLog("ICE RESTART: 10s disconnected -> restarting ICE")
+                                mainHandler.post { runCatching { onIceRestartNeeded() } }
+                            }
+                        }
+                        disconnectRunnable = dr
+                        mainHandler.postDelayed(dr, 10_000L)
+                    }
                     PeerConnection.IceConnectionState.FAILED -> notifyState("failed")
                     PeerConnection.IceConnectionState.CLOSED -> notifyState("closed")
                     else -> {}
@@ -330,6 +350,30 @@ class WebRtcManager(
 
     private fun notifyState(state: String) {
         mainHandler.post { runCatching { onConnectionStateChanged(state) } }
+    }
+
+
+    fun restartIceOffer(onCreated: (SessionDescription) -> Unit) {
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", if (localVideoTrack != null) "true" else "false"))
+        }
+        runCatching {
+            peerConnection?.createOffer(object : SdpAdapter() {
+                override fun onCreateSuccess(rawSdp: SessionDescription) {
+                    val sdp = SessionDescription(rawSdp.type, patchOpusSdp(rawSdp.description))
+                    peerConnection?.setLocalDescription(object : SdpAdapter() {
+                        override fun onSetSuccess() {
+                            onLog("setLocalIceRestart ok")
+                            onCreated(peerConnection?.localDescription ?: sdp)
+                        }
+                        override fun onSetFailure(err: String?) { onLog("setLocalIceRestart fail: $err") }
+                    }, sdp)
+                }
+                override fun onCreateFailure(err: String?) { onLog("createIceRestart fail: $err") }
+            }, constraints)
+        }.onFailure { onLog("restartIceOffer exc: ${it.message}") }
     }
 
     fun createOffer(onCreated: (SessionDescription) -> Unit) {
@@ -443,6 +487,8 @@ class WebRtcManager(
 
     fun close() {
         stopAdaptiveStatsLoop()
+        disconnectRunnable?.let { mainHandler.removeCallbacks(it) }
+        disconnectRunnable = null
         hasRemoteDescription = false
         synchronized(pendingIce) { pendingIce.clear() }
         runCatching {

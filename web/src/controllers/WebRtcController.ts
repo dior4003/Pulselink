@@ -68,7 +68,7 @@ class WebRtcManager {
   async startLocalMedia(video: boolean) {
     this.stopLocalMedia();
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: video ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
     });
     this.localStream = stream;

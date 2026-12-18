@@ -87,6 +87,9 @@ router.delete('/friends/:peerId', authMiddleware, FriendController.remove);
 router.get('/chats', authMiddleware, ChatController.listChats);
 router.get('/chats/search', authMiddleware, ChatController.searchMessages);
 router.get('/chats/:peerId/messages', authMiddleware, ChatController.getMessages);
+router.patch('/messages/:id', authMiddleware, ChatController.editMessage);
+router.delete('/messages/:id', authMiddleware, ChatController.deleteMessage);
+router.post('/messages/:id/react', authMiddleware, ChatController.reactMessage);
 router.get('/calls', authMiddleware, ChatController.listCalls);
 
 // Reports & Media

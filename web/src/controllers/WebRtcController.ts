@@ -17,7 +17,31 @@ const BITRATE_MAP: Record<QualityMode, number> = {
   LOW: 180_000,
 };
 
+function patchOpusSdp(sdp?: string): string | undefined {
+  if (!sdp) return sdp;
+  const match = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+  if (!match) return sdp;
+  const pt = match[1];
+  const fmtpRe = new RegExp(`a=fmtp:${pt} ([^\r\n]+)`, 'i');
+  const ensure = (params: string) => {
+    let out = params.trim();
+    if (!/useinbandfec=/i.test(out)) out += ';useinbandfec=1';
+    if (!/usedtx=/i.test(out)) out += ';usedtx=1';
+    if (!/minptime=/i.test(out)) out += ';minptime=10';
+    return out;
+  };
+  if (fmtpRe.test(sdp)) {
+    return sdp.replace(fmtpRe, (_m, p1) => `a=fmtp:${pt} ${ensure(p1)}`);
+  }
+  return sdp.replace(
+    new RegExp(`(a=rtpmap:${pt} opus\/48000\/2\r?\n)`, 'i'),
+    `$1a=fmtp:${pt} minptime=10;useinbandfec=1;usedtx=1\r\n`
+  );
+}
+
 class WebRtcManager {
+  private goodTicks = 0;
+  private currentQuality: QualityMode = 'HD';
   private pc: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
   private remoteStream: MediaStream | null = null;
@@ -124,14 +148,16 @@ class WebRtcManager {
 
   async createOffer(): Promise<RTCSessionDescriptionInit> {
     if (!this.pc) throw new Error('PeerConnection yo‘q');
-    const offer = await this.pc.createOffer();
+    const rawOffer = await this.pc.createOffer();
+    const offer: RTCSessionDescriptionInit = { type: rawOffer.type, sdp: patchOpusSdp(rawOffer.sdp) };
     await this.pc.setLocalDescription(offer);
     return this.pc.localDescription || offer;
   }
 
   async createIceRestartOffer(): Promise<RTCSessionDescriptionInit | null> {
     if (!this.pc) return null;
-    const offer = await this.pc.createOffer({ iceRestart: true });
+    const rawOffer = await this.pc.createOffer({ iceRestart: true });
+    const offer: RTCSessionDescriptionInit = { type: rawOffer.type, sdp: patchOpusSdp(rawOffer.sdp) };
     await this.pc.setLocalDescription(offer);
     return this.pc.localDescription || offer;
   }
@@ -140,7 +166,8 @@ class WebRtcManager {
     if (!this.pc) throw new Error('PeerConnection yo‘q');
     await this.pc.setRemoteDescription(new RTCSessionDescription(sdp));
     await this.flushPendingIce();
-    const answer = await this.pc.createAnswer();
+    const rawAnswer = await this.pc.createAnswer();
+    const answer: RTCSessionDescriptionInit = { type: rawAnswer.type, sdp: patchOpusSdp(rawAnswer.sdp) };
     await this.pc.setLocalDescription(answer);
     return this.pc.localDescription || answer;
   }
@@ -245,29 +272,77 @@ class WebRtcManager {
   }
 
   async setQuality(mode: QualityMode) {
+    this.currentQuality = mode;
     store.dispatch(setQuality(mode));
     if (!this.pc) return;
-    const sender = this.pc.getSenders().find((s) => s.track?.kind === 'video');
-    if (!sender) return;
-    const params = sender.getParameters();
-    if (!params.encodings || params.encodings.length === 0) {
-      params.encodings = [{}];
+    const videoProfiles: Record<QualityMode, { bitrate: number; fps: number; scale: number; audioBitrate: number }> = {
+      HD: { bitrate: 1_500_000, fps: 30, scale: 1, audioBitrate: 48_000 },
+      SD: { bitrate: 450_000, fps: 20, scale: 2, audioBitrate: 28_000 },
+      LOW: { bitrate: 150_000, fps: 12, scale: 4, audioBitrate: 18_000 },
+    };
+    const prof = videoProfiles[mode];
+    const videoSender = this.pc.getSenders().find((s) => s.track?.kind === 'video');
+    if (videoSender) {
+      const params = videoSender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      params.encodings[0].maxBitrate = prof.bitrate;
+      params.encodings[0].maxFramerate = prof.fps;
+      params.encodings[0].scaleResolutionDownBy = prof.scale;
+      await videoSender.setParameters(params).catch(() => {});
     }
-    params.encodings[0].maxBitrate = BITRATE_MAP[mode];
-    await sender.setParameters(params).catch(() => {});
+    const audioSender = this.pc.getSenders().find((s) => s.track?.kind === 'audio');
+    if (audioSender) {
+      const aParams = audioSender.getParameters();
+      if (!aParams.encodings || aParams.encodings.length === 0) aParams.encodings = [{}];
+      aParams.encodings[0].maxBitrate = prof.audioBitrate;
+      await audioSender.setParameters(aParams).catch(() => {});
+    }
   }
 
   private startStatsLoop() {
     if (this.statsTimer !== null) window.clearInterval(this.statsTimer);
+    this.goodTicks = 0;
     this.statsTimer = window.setInterval(async () => {
       if (!this.pc) return;
       try {
         const stats = await this.pc.getStats();
+        let rttMs: number | null = null;
+        let lossPct = 0;
         stats.forEach((report) => {
           if (report.type === 'candidate-pair' && report.state === 'succeeded' && typeof report.currentRoundTripTime === 'number') {
-            store.dispatch(setRttMs(Math.round(report.currentRoundTripTime * 1000)));
+            rttMs = Math.round(report.currentRoundTripTime * 1000);
+          }
+          if (report.type === 'remote-inbound-rtp' && typeof report.fractionLost === 'number') {
+            lossPct = Math.max(lossPct, report.fractionLost * 100);
           }
         });
+        if (rttMs !== null) {
+          store.dispatch(setRttMs(rttMs));
+          const cur = this.currentQuality;
+          if (rttMs > 650 || lossPct > 12) {
+            this.goodTicks = 0;
+            if (cur !== 'LOW') {
+              store.dispatch(addDevLog(`ADAPT: ${cur} -> LOW (rtt=${rttMs}ms loss=${Math.round(lossPct)}%)`));
+              this.setQuality('LOW').catch(() => {});
+            }
+          } else if (rttMs > 300 || lossPct > 5) {
+            this.goodTicks = 0;
+            if (cur !== 'SD') {
+              store.dispatch(addDevLog(`ADAPT: ${cur} -> SD (rtt=${rttMs}ms loss=${Math.round(lossPct)}%)`));
+              this.setQuality('SD').catch(() => {});
+            }
+          } else if (rttMs < 200 && lossPct < 2) {
+            this.goodTicks += 1;
+            if (this.goodTicks >= 2 && cur !== 'HD') {
+              const next: QualityMode = cur === 'LOW' ? 'SD' : 'HD';
+              this.goodTicks = 0;
+              store.dispatch(addDevLog(`ADAPT: ${cur} -> ${next} (rtt=${rttMs}ms loss=${Math.round(lossPct)}%)`));
+              this.setQuality(next).catch(() => {});
+            }
+          } else {
+            this.goodTicks = 0;
+          }
+        }
       } catch {
         // ignore
       }

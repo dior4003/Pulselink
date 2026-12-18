@@ -121,6 +121,119 @@ class WebRtcManager(
         return result
     }
 
+    private var currentQualityMode = "HD"
+    private var goodNetworkTicks = 0
+    private var statsRunnable: Runnable? = null
+
+    private fun patchOpusSdp(sdp: String): String {
+        val m = Regex("""a=rtpmap:(\d+) opus/48000/2""", RegexOption.IGNORE_CASE).find(sdp) ?: return sdp
+        val pt = m.groupValues[1]
+        val fmtpRe = Regex("""a=fmtp:$pt ([^\r\n]+)""", RegexOption.IGNORE_CASE)
+        val existing = fmtpRe.find(sdp)
+        return if (existing != null) {
+            var params = existing.groupValues[1].trim()
+            if (!params.contains("useinbandfec=", ignoreCase = true)) params += ";useinbandfec=1"
+            if (!params.contains("usedtx=", ignoreCase = true)) params += ";usedtx=1"
+            if (!params.contains("minptime=", ignoreCase = true)) params += ";minptime=10"
+            sdp.replaceRange(existing.range, "a=fmtp:$pt $params")
+        } else {
+            val rtpmapLine = m.value
+            sdp.replaceFirst(rtpmapLine, "$rtpmapLine\r\na=fmtp:$pt minptime=10;useinbandfec=1;usedtx=1")
+        }
+    }
+
+    private fun applyAdaptiveQuality(mode: String) {
+        currentQualityMode = mode
+        val pc = peerConnection ?: return
+        val (vBitrate, vFps, vScale, aBitrate) = when (mode) {
+            "LOW" -> listOf(150_000, 12, 4.0, 18_000)
+            "SD" -> listOf(450_000, 20, 2.0, 28_000)
+            else -> listOf(1_500_000, 30, 1.0, 48_000)
+        }
+        runCatching {
+            pc.senders.forEach { sender ->
+                val kind = sender.track()?.kind()
+                val params = sender.parameters ?: return@forEach
+                if (params.encodings.isEmpty()) return@forEach
+                val enc = params.encodings[0]
+                if (kind == "video") {
+                    enc.maxBitrateBps = vBitrate as Int
+                    enc.maxFramerate = vFps as Int
+                    enc.scaleResolutionDownBy = vScale as Double
+                    sender.parameters = params
+                } else if (kind == "audio") {
+                    enc.maxBitrateBps = aBitrate as Int
+                    sender.parameters = params
+                }
+            }
+        }
+    }
+
+    private fun startAdaptiveStatsLoop() {
+        stopAdaptiveStatsLoop()
+        goodNetworkTicks = 0
+        currentQualityMode = "HD"
+        val r = object : Runnable {
+            override fun run() {
+                val pc = peerConnection ?: return
+                runCatching {
+                    pc.getStats { report ->
+                        var rttMs: Int? = null
+                        var lossPct = 0.0
+                        report.statsMap.values.forEach { stat ->
+                            if (stat.type == "candidate-pair" && stat.members["state"] == "succeeded") {
+                                val rtt = (stat.members["currentRoundTripTime"] as? Number)?.toDouble()
+                                if (rtt != null) rttMs = (rtt * 1000.0).toInt()
+                            }
+                            if (stat.type == "remote-inbound-rtp") {
+                                val fl = (stat.members["fractionLost"] as? Number)?.toDouble()
+                                if (fl != null) lossPct = maxOf(lossPct, fl * 100.0)
+                            }
+                        }
+                        val ms = rttMs
+                        if (ms != null) {
+                            val cur = currentQualityMode
+                            when {
+                                ms > 650 || lossPct > 12.0 -> {
+                                    goodNetworkTicks = 0
+                                    if (cur != "LOW") {
+                                        onLog("ADAPT: $cur -> LOW (rtt=${ms}ms loss=${lossPct.toInt()}%)")
+                                        applyAdaptiveQuality("LOW")
+                                    }
+                                }
+                                ms > 300 || lossPct > 5.0 -> {
+                                    goodNetworkTicks = 0
+                                    if (cur != "SD") {
+                                        onLog("ADAPT: $cur -> SD (rtt=${ms}ms loss=${lossPct.toInt()}%)")
+                                        applyAdaptiveQuality("SD")
+                                    }
+                                }
+                                ms < 200 && lossPct < 2.0 -> {
+                                    goodNetworkTicks += 1
+                                    if (goodNetworkTicks >= 2 && cur != "HD") {
+                                        val next = if (cur == "LOW") "SD" else "HD"
+                                        goodNetworkTicks = 0
+                                        onLog("ADAPT: $cur -> $next (rtt=${ms}ms loss=${lossPct.toInt()}%)")
+                                        applyAdaptiveQuality(next)
+                                    }
+                                }
+                                else -> goodNetworkTicks = 0
+                            }
+                        }
+                    }
+                }
+                mainHandler.postDelayed(this, 3000L)
+            }
+        }
+        statsRunnable = r
+        mainHandler.postDelayed(r, 3000L)
+    }
+
+    private fun stopAdaptiveStatsLoop() {
+        statsRunnable?.let { mainHandler.removeCallbacks(it) }
+        statsRunnable = null
+    }
+
     private fun describeCandidate(sdp: String): String {
         val typ = Regex("""typ (\w+)""").find(sdp)?.groupValues?.getOrNull(1) ?: "?"
         val proto = Regex("""candidate:\S+ \d+ (\w+)""").find(sdp)?.groupValues?.getOrNull(1) ?: "?"
@@ -172,7 +285,10 @@ class WebRtcManager(
                 when (s) {
                     PeerConnection.IceConnectionState.CHECKING -> notifyState("checking")
                     PeerConnection.IceConnectionState.CONNECTED,
-                    PeerConnection.IceConnectionState.COMPLETED -> notifyState("connected")
+                    PeerConnection.IceConnectionState.COMPLETED -> {
+                        notifyState("connected")
+                        mainHandler.post { startAdaptiveStatsLoop() }
+                    }
                     PeerConnection.IceConnectionState.DISCONNECTED -> notifyState("disconnected")
                     PeerConnection.IceConnectionState.FAILED -> notifyState("failed")
                     PeerConnection.IceConnectionState.CLOSED -> notifyState("closed")
@@ -223,7 +339,8 @@ class WebRtcManager(
         }
         runCatching {
             peerConnection?.createOffer(object : SdpAdapter() {
-                override fun onCreateSuccess(sdp: SessionDescription) {
+                override fun onCreateSuccess(rawSdp: SessionDescription) {
+                    val sdp = SessionDescription(rawSdp.type, patchOpusSdp(rawSdp.description))
                     peerConnection?.setLocalDescription(object : SdpAdapter() {
                         override fun onSetSuccess() {
                             onLog("setLocalOffer ok")
@@ -251,7 +368,8 @@ class WebRtcManager(
                     hasRemoteDescription = true
                     flushPendingIce()
                     peerConnection?.createAnswer(object : SdpAdapter() {
-                        override fun onCreateSuccess(answer: SessionDescription) {
+                        override fun onCreateSuccess(rawAnswer: SessionDescription) {
+                            val answer = SessionDescription(rawAnswer.type, patchOpusSdp(rawAnswer.description))
                             peerConnection?.setLocalDescription(object : SdpAdapter() {
                                 override fun onSetSuccess() {
                                     onLog("setLocalAns ok")
@@ -324,6 +442,7 @@ class WebRtcManager(
     }
 
     fun close() {
+        stopAdaptiveStatsLoop()
         hasRemoteDescription = false
         synchronized(pendingIce) { pendingIce.clear() }
         runCatching {

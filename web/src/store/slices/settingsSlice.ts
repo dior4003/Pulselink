@@ -1,7 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { IceServerConfig, NotificationItem } from '../../models/types';
 
-export const APP_VERSION = '2.2.4';
+export const APP_VERSION = '2.2.5';
 export const PRODUCTION_SERVER_URL = 'https://pulselink.up.railway.app';
 
 function defaultServerUrl(): string {

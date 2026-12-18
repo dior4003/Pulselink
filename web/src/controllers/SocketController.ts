@@ -162,10 +162,29 @@ class SocketManager {
             },
             () => {
               this.restartIce().catch(() => {});
-            }
+            },
+            false
           );
           const offer = await WebRtcController.createOffer();
           this.send('call:offer', { targetId: active.peer.id, callId, sdp: offer });
+          // Auto-switch to TURN Relay after 6s if still not connected (e.g. VPN/strict NAT)
+          window.setTimeout(async () => {
+            const st = store.getState().call;
+            if (!st.activeCall || st.activeCall.callId !== callId) return;
+            if (st.connectionState === 'connected') return;
+            store.dispatch(addDevLog('AUTO RELAY: 6s ichida ulanmadi -> RELAY rejimiga o‘tilmoqda'));
+            WebRtcController.createPeerConnection(
+              (candidate) => {
+                this.send('call:ice', { targetId: active.peer.id, callId, candidate });
+              },
+              () => {
+                this.restartIce().catch(() => {});
+              },
+              true
+            );
+            const relayOffer = await WebRtcController.createOffer();
+            this.send('call:offer', { targetId: active.peer.id, callId, reset: true, relayOnly: true, sdp: relayOffer });
+          }, 6000);
           break;
         }
         case 'call:offer': {
@@ -173,14 +192,16 @@ class SocketManager {
           if (!active) return;
           const callId = String(data.callId);
           const fromId = String(data.fromId);
-          if (Boolean(data.reset) || WebRtcController.needsNewPeerConnection()) {
+          const forceRelay = Boolean(data.relayOnly);
+          if (Boolean(data.reset) || forceRelay || WebRtcController.needsNewPeerConnection()) {
             WebRtcController.createPeerConnection(
               (candidate) => {
                 this.send('call:ice', { targetId: fromId, callId, candidate });
               },
               () => {
                 this.restartIce().catch(() => {});
-              }
+              },
+              forceRelay
             );
           }
           const answer = await WebRtcController.handleOffer(data.sdp as RTCSessionDescriptionInit);

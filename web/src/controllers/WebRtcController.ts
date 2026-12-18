@@ -53,10 +53,11 @@ class WebRtcManager {
     return stream;
   }
 
-  createPeerConnection(onIceCandidate: (candidate: RTCIceCandidateInit) => void, onIceRestartNeeded?: () => void) {
+  createPeerConnection(onIceCandidate: (candidate: RTCIceCandidateInit) => void, onIceRestartNeeded?: () => void, relayOnly = false) {
     this.closePeerOnly();
     const iceServers = store.getState().settings.iceServers;
-    const pc = new RTCPeerConnection({ iceServers });
+    const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: relayOnly ? 'relay' : 'all' });
+    store.dispatch(addDevLog(`RTC mode: ${relayOnly ? 'RELAY' : 'ALL'} (ICE=${iceServers.length})`));
     this.pc = pc;
     this.remoteStream = new MediaStream();
 

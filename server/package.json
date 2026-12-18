@@ -1,6 +1,6 @@
 {
   "name": "pulselink-server",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "description": "PulseLink unified MVC backend: Email/Google Auth, MySQL/MariaDB, Media Upload, TURN Config, Chat & WebRTC Signaling",
   "main": "src/index.js",
   "scripts": {

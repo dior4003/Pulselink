@@ -31,8 +31,8 @@ function getIceServers() {
     process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean).forEach((url) => {
       addTurn(url);
       const lower = url.toLowerCase();
-      if (lower.startsWith('turns:') && lower.includes('relay.metered.ca')) {
-        const host = url.slice(6).split(':')[0].split('?')[0];
+      if ((lower.startsWith('turns:') || lower.startsWith('turn:')) && lower.includes('relay.metered.ca')) {
+        const host = url.replace(/^turns?:/i, '').split(':')[0].split('?')[0];
         addTurn(`turn:${host}:443?transport=tcp`);
         addTurn(`turns:${host}:443?transport=tcp`);
       }

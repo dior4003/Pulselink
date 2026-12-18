@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.2.3") }
+            var serverVersion by remember { mutableStateOf("2.2.4") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
                                     if (iceServers.isEmpty()) {
                                         runCatching { iceServers = api.getIceServers() }
                                     }
-                                    webRtc.createPeerConnection(iceServers)
+                                    webRtc.createPeerConnection(iceServers, relayOnly = false)
                                     webRtc.createOffer { sdp ->
                                         signalingRef[0]?.send(
                                             "call:offer",
@@ -348,6 +348,34 @@ class MainActivity : ComponentActivity() {
                                                 )
                                         )
                                     }
+                                    // Auto-switch to TURN Relay after 6s if still not connected (VPN / strict NAT)
+                                    scope.launch {
+                                        delay(6000L)
+                                        if (activeCallIdRef[0] == cId && callConnectionState != "connected") {
+                                            addDevLog("AUTO RELAY: 6s ichida ulanmadi -> RELAY rejimiga o'tildi")
+                                            callConnectionState = "checking"
+                                            if (iceServers.isEmpty()) {
+                                                runCatching { iceServers = api.getIceServers() }
+                                            }
+                                            webRtc.createPeerConnection(iceServers, relayOnly = true)
+                                            webRtc.createOffer { sdp ->
+                                                signalingRef[0]?.send(
+                                                    "call:offer",
+                                                    JSONObject()
+                                                        .put("targetId", activeCallPeerIdRef[0] ?: activeCallPeer?.id)
+                                                        .put("callId", cId)
+                                                        .put("reset", true)
+                                                        .put("relayOnly", true)
+                                                        .put(
+                                                            "sdp",
+                                                            JSONObject()
+                                                                .put("type", sdp.type.canonicalForm())
+                                                                .put("sdp", sdp.description)
+                                                        )
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 "call:offer" -> {
                                     val fromId = data.getString("fromId")
@@ -356,10 +384,11 @@ class MainActivity : ComponentActivity() {
                                         SessionDescription.Type.fromCanonicalForm(sdpObj.getString("type")),
                                         sdpObj.getString("sdp")
                                     )
+                                    val relayOnly = data.optBoolean("relayOnly", false)
                                     if (iceServers.isEmpty()) {
                                         runCatching { iceServers = api.getIceServers() }
                                     }
-                                    webRtc.createPeerConnection(iceServers)
+                                    webRtc.createPeerConnection(iceServers, relayOnly = relayOnly)
                                     webRtc.handleRemoteOffer(sdp) { answer ->
                                         signalingRef[0]?.send(
                                             "call:answer",
@@ -848,6 +877,7 @@ class MainActivity : ComponentActivity() {
                                                 .put("targetId", activeCallPeerIdRef[0] ?: callPeer.id)
                                                 .put("callId", activeCallIdRef[0] ?: activeCallId)
                                                 .put("reset", true)
+                                                .put("relayOnly", true)
                                                 .put(
                                                     "sdp",
                                                     JSONObject()

@@ -69,6 +69,23 @@ const MIME_BY_EXT = {
   '.zip': 'application/zip',
 };
 
+function verifyMagicBytes(ext, buf) {
+  if (!buf || buf.length < 4) return ext === '.txt';
+  if (ext === '.png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
+  if (ext === '.jpg' || ext === '.jpeg') return buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+  if (ext === '.gif') return buf.slice(0, 4).toString('ascii') === 'GIF8';
+  if (ext === '.webp') return buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
+  if (ext === '.pdf') return buf.slice(0, 4).toString('ascii') === '%PDF';
+  if (ext === '.zip') return buf[0] === 0x50 && buf[1] === 0x4B;
+  if (ext === '.ogg') return buf.slice(0, 4).toString('ascii') === 'OggS';
+  if (ext === '.wav') return buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WAVE';
+  if (ext === '.webm') return buf[0] === 0x1A && buf[1] === 0x45 && buf[2] === 0xDF && buf[3] === 0xA3;
+  if (ext === '.mp3') return buf.slice(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xFF && (buf[1] & 0xE0) === 0xE0);
+  if (ext === '.m4a') return buf.length >= 8 && buf.slice(4, 8).toString('ascii') === 'ftyp';
+  if (ext === '.aac') return (buf[0] === 0xFF && (buf[1] & 0xF0) === 0xF0) || (buf.length >= 8 && buf.slice(4, 8).toString('ascii') === 'ftyp');
+  return true;
+}
+
 const MediaController = {
   uploadsDir,
   async upload(req, res) {
@@ -86,13 +103,20 @@ const MediaController = {
       }
 
       const rawBase64 = String(base64);
-      const cleanBase64 = rawBase64.includes(',') ? rawBase64.split(',')[1] : rawBase64;
+      const cleanBase64 = (rawBase64.includes(',') ? rawBase64.split(',')[1] : rawBase64).replace(/\s+/g, '');
+      const estimatedBytes = Math.floor((cleanBase64.length * 3) / 4);
+      if (estimatedBytes > 5 * 1024 * 1024 + 1024) {
+        return res.status(413).json({ error: 'Fayl hajmi 5 MB dan oshmasligi kerak' });
+      }
       const buffer = Buffer.from(cleanBase64, 'base64');
       if (buffer.length === 0) {
         return res.status(400).json({ error: 'Bo‘sh fayl yuklab bo‘lmaydi' });
       }
       if (buffer.length > 5 * 1024 * 1024) {
         return res.status(413).json({ error: 'Fayl hajmi 5 MB dan oshmasligi kerak' });
+      }
+      if (!verifyMagicBytes(ext, buffer)) {
+        return res.status(400).json({ error: 'Fayl mazmuni kengaytmasiga mos kelmadi' });
       }
 
       const mediaType = IMAGE_EXTS.has(ext)
@@ -135,7 +159,8 @@ const MediaController = {
         storage: 'local',
       });
     } catch (err) {
-      return res.status(500).json({ error: 'Fayl yuklashda xatolik: ' + err.message });
+      console.error('[MediaController] Upload error:', err.message);
+      return res.status(500).json({ error: 'Fayl yuklashda xatolik yuz berdi' });
     }
   },
 };

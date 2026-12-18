@@ -2,7 +2,7 @@
   "expo": {
     "name": "PulseLink",
     "slug": "pulselink",
-    "version": "2.2.1",
+    "version": "2.2.2",
     "orientation": "portrait",
     "platforms": [
       "ios",
@@ -18,8 +18,8 @@
       "bundleIdentifier": "com.pulselink.app",
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "Video qo\u2018ng\u2018iroqlar uchun kamera ruxsati kerak",
-        "NSMicrophoneUsageDescription": "Audio va video qo\u2018ng\u2018iroqlar uchun mikrofon ruxsati kerak"
+        "NSCameraUsageDescription": "Video qo‘ng‘iroqlar uchun kamera ruxsati kerak",
+        "NSMicrophoneUsageDescription": "Audio va video qo‘ng‘iroqlar uchun mikrofon ruxsati kerak"
       }
     },
     "android": {

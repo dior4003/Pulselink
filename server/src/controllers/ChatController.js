@@ -3,11 +3,25 @@ const { MessageModel } = require('../models/MessageModel');
 const { CallModel } = require('../models/CallModel');
 const { isOnline, sendToUser } = require('./SocketController');
 
+function toPublicPeer(peer) {
+  if (!peer) return null;
+  return {
+    id: peer.id,
+    username: peer.username || '',
+    displayName: peer.displayName,
+    bio: peer.bio || '',
+    avatarColor: peer.avatarColor || '#6366F1',
+    avatarUrl: peer.avatarUrl || null,
+    lastSeen: peer.lastSeen,
+    online: isOnline(peer.id),
+  };
+}
+
 const ChatController = {
   async listChats(req, res) {
     const chats = (await MessageModel.getChatsForUser(req.user.id)).map((c) => ({
       ...c,
-      peer: { ...c.peer, online: isOnline(c.peer.id) },
+      peer: toPublicPeer(c.peer),
     }));
     res.json({ chats });
   },
@@ -18,7 +32,7 @@ const ChatController = {
     const messages = await MessageModel.getConversation(req.user.id, peer.id);
     sendToUser(peer.id, 'chat:read', { byUserId: req.user.id });
     res.json({
-      peer: { ...peer, online: isOnline(peer.id) },
+      peer: toPublicPeer(peer),
       messages,
     });
   },
@@ -33,7 +47,7 @@ const ChatController = {
   async listCalls(req, res) {
     const calls = (await CallModel.listForUser(req.user.id)).map((c) => ({
       ...c,
-      peer: c.peer ? { ...c.peer, online: isOnline(c.peer.id) } : null,
+      peer: toPublicPeer(c.peer),
     }));
     res.json({ calls });
   },

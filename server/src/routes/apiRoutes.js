@@ -50,11 +50,17 @@ router.get('/config', (_req, res) => {
     version: pkg.version,
     webVersion: pkg.version,
     minAndroidVersion: process.env.MIN_ANDROID_VERSION || pkg.version,
-    latestApkUrl: process.env.LATEST_APK_URL || 'https://github.com/dior4003/Pulselink/releases/latest',
+    latestApkUrl:
+      process.env.LATEST_APK_URL ||
+      `https://github.com/dior4003/Pulselink/releases/download/v${pkg.version}/pulselink-${pkg.version}.apk`,
     googleClientId: process.env.GOOGLE_CLIENT_ID || '',
     database: 'MySQL/MariaDB',
-    iceServers: getIceServers(),
   });
+});
+
+// Authenticated ICE/TURN server endpoint (prevents leaking TURN credentials publicly)
+router.get('/ice-servers', authMiddleware, (_req, res) => {
+  res.json({ iceServers: getIceServers() });
 });
 
 // Auth routes (Email, Phone, Google, Password Reset)

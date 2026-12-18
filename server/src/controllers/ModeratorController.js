@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { verifyPassword, signToken } = require('../auth');
 const { UserModel } = require('../models/UserModel');
 const { ModeratorModel } = require('../models/ModeratorModel');
@@ -12,8 +13,13 @@ const ModeratorController = {
   async login(req, res) {
     try {
       const { identifier, password, modPasskey } = req.body || {};
-      const expectedKey = process.env.MOD_PASSKEY || 'pulselink-mod-2026';
-      if (!modPasskey || modPasskey !== expectedKey) {
+      const expectedKey = process.env.MOD_PASSKEY || '';
+      if (!expectedKey) {
+        return res.status(503).json({ error: 'MOD_PASSKEY serverda sozlanmagan' });
+      }
+      const providedHash = crypto.createHash('sha256').update(String(modPasskey || '')).digest();
+      const expectedHash = crypto.createHash('sha256').update(String(expectedKey)).digest();
+      if (!modPasskey || !crypto.timingSafeEqual(providedHash, expectedHash)) {
         return res.status(403).json({ error: 'Moderator maxfiy kaliti noto‘g‘ri' });
       }
       if (!identifier || !password) {

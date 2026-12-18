@@ -20,8 +20,8 @@ const AuthController = {
       if (cleanPhone && !/^\+?[0-9\s()-]{7,20}$/.test(cleanPhone)) {
         return res.status(400).json({ error: 'To‘g‘ri telefon raqamini kiriting (masalan: +998901234567)' });
       }
-      if (!password || password.length < 4) {
-        return res.status(400).json({ error: 'Parol kamida 4 ta belgidan iborat bo‘lishi kerak' });
+      if (!password || password.length < 8) {
+        return res.status(400).json({ error: 'Parol kamida 8 ta belgidan iborat bo‘lishi kerak' });
       }
       if (username && !/^[a-zA-Z0-9_]{3,24}$/.test(username.trim())) {
         return res.status(400).json({ error: 'Username 3-24 ta harf, raqam yoki _ dan iborat bo‘lishi kerak' });
@@ -82,15 +82,16 @@ const AuthController = {
       if (!identifier) {
         return res.status(400).json({ error: 'Email, telefon yoki username kiriting' });
       }
+      const genericMsg = 'Agar bunday hisob mavjud bo‘lsa, 6 xonali tiklash kodi yaratildi (10 daqiqa amal qiladi)';
       const userRecord = await UserModel.findByIdentifier(identifier);
       if (!userRecord) {
-        return res.status(404).json({ error: 'Bunday foydalanuvchi topilmadi' });
+        return res.json({ ok: true, message: genericMsg });
       }
       const code = String(crypto.randomInt(100000, 999999));
       await UserModel.createResetCode(userRecord.id, code);
 
-      const response = { ok: true, message: '6 xonali tiklash kodi yaratildi (10 daqiqa amal qiladi)' };
-      if (process.env.NODE_ENV !== 'production') {
+      const response = { ok: true, message: genericMsg };
+      if (process.env.ALLOW_DEV_RESET_CODE === 'true') {
         response.devCode = code;
       }
       res.json(response);
@@ -102,8 +103,8 @@ const AuthController = {
   async resetPassword(req, res) {
     try {
       const { identifier, code, newPassword } = req.body || {};
-      if (!identifier || !code || !newPassword || newPassword.length < 4) {
-        return res.status(400).json({ error: 'Login, 6 xonali kod va kamida 4 belgili yangi parolni kiriting' });
+      if (!identifier || !code || !newPassword || newPassword.length < 8) {
+        return res.status(400).json({ error: 'Login, 6 xonali kod va kamida 8 belgili yangi parolni kiriting' });
       }
       const userRecord = await UserModel.findByIdentifier(identifier);
       if (!userRecord) {
@@ -123,6 +124,9 @@ const AuthController = {
   async googleLogin(req, res) {
     try {
       const { idToken } = req.body || {};
+      if (!GOOGLE_CLIENT_ID) {
+        return res.status(503).json({ error: 'Google Sign-In serverda sozlanmagan' });
+      }
       if (!idToken) {
         return res.status(400).json({ error: 'Google ID token yuborilmadi' });
       }
@@ -133,7 +137,7 @@ const AuthController = {
         return res.status(401).json({ error: 'Google tokeni tasdiqlanmadi' });
       }
       const info = await verifyRes.json();
-      if (GOOGLE_CLIENT_ID && info.aud !== GOOGLE_CLIENT_ID) {
+      if (info.aud !== GOOGLE_CLIENT_ID) {
         return res.status(401).json({ error: 'Google Client ID mos kelmadi' });
       }
       if (!info.email || info.email_verified !== 'true') {

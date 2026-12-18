@@ -11,6 +11,7 @@ const { MediaController } = require('./controllers/MediaController');
 const { attachWebSocket } = require('./controllers/SocketController');
 const { authMiddleware } = require('./middleware/authMiddleware');
 const apiRoutes = require('./routes/apiRoutes');
+const pkg = require('../package.json');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -23,6 +24,9 @@ const allowedOrigins = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
   : true;
 
+if (process.env.NODE_ENV === 'production' && !process.env.CORS_ORIGIN) {
+  console.warn('[SECURITY] CORS_ORIGIN o‘rnatilmagan! Production’da aniq web domeningizni belgilang.');
+}
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '8mb' }));
 
@@ -51,7 +55,7 @@ if (fs.existsSync(path.join(webDistDir, 'index.html'))) {
   app.get('*', (_req, res) => {
     res.status(200).send(
       '<html><body style="font-family:sans-serif;background:#0A0E17;color:#F1F5F9;padding:40px">' +
-        '<h2>PulseLink Backend Ishlayapti (v2.0.0)</h2>' +
+        `<h2>PulseLink Backend Ishlayapti (v${pkg.version})</h2>` +
         '<p>Web frontend hali build qilinmagan. <code>web/</code> papkasida <code>npm install && npm run build</code> buyrug‘ini bajaring.</p>' +
         '</body></html>'
     );
@@ -71,7 +75,7 @@ function openBrowser(url) {
 }
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
 attachWebSocket(wss);
 
 initDatabase()

@@ -22,6 +22,7 @@ import com.pulselink.app.network.ApiClient
 import com.pulselink.app.network.SignalingClient
 import com.pulselink.app.ui.screens.*
 import com.pulselink.app.ui.theme.PulseLinkTheme
+import com.pulselink.app.update.AppUpdater
 import com.pulselink.app.webrtc.WebRtcManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,9 +131,12 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.2.1") }
+            var serverVersion by remember { mutableStateOf("2.2.2") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
+            var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
+            var updateApkUrl by remember { mutableStateOf<String?>(null) }
+            var forceUpdate by remember { mutableStateOf(false) }
             var devLogs by remember { mutableStateOf<List<String>>(emptyList()) }
 
             var chats by remember { mutableStateOf<List<ChatSummary>>(emptyList()) }
@@ -163,13 +167,20 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         val cfg = api.getConfig()
                         dbEngine = cfg.database
-                        iceServers = cfg.iceServers
+                        if (api.token.isNotEmpty()) {
+                            runCatching { iceServers = api.getIceServers() }
+                        } else if (cfg.iceServers.isNotEmpty()) {
+                            iceServers = cfg.iceServers
+                        }
                         serverVersion = cfg.version
-                        addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                        if (checkVersion && cfg.version.isNotBlank() && cfg.version != "2.2.1") {
-                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.2.1)"
-                            addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.2.1")
-                            android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
+                        val currentVersion = BuildConfig.VERSION_NAME
+                        addDevLog("CFG ok: ICE=${iceServers.size} v=${cfg.version} app=$currentVersion")
+                        if (checkVersion && cfg.version.isNotBlank() && AppUpdater.isNewerVersion(cfg.version, currentVersion)) {
+                            updateAvailableVersion = cfg.version
+                            updateApkUrl = cfg.latestApkUrl
+                            forceUpdate = AppUpdater.isNewerVersion(cfg.minAndroidVersion, currentVersion)
+                            versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v$currentVersion)"
+                            addDevLog("UPDATE AVAILABLE: server=${cfg.version} app=$currentVersion force=$forceUpdate")
                         }
                     }.onFailure { err ->
                         addDevLog("CFG err: ${err.message}")
@@ -319,7 +330,7 @@ class MainActivity : ComponentActivity() {
                                     activeCallId = cId
                                     activeCallIdRef[0] = cId
                                     if (iceServers.isEmpty()) {
-                                        runCatching { iceServers = api.getConfig().iceServers }
+                                        runCatching { iceServers = api.getIceServers() }
                                     }
                                     webRtc.createPeerConnection(iceServers)
                                     webRtc.createOffer { sdp ->
@@ -345,7 +356,7 @@ class MainActivity : ComponentActivity() {
                                         sdpObj.getString("sdp")
                                     )
                                     if (iceServers.isEmpty()) {
-                                        runCatching { iceServers = api.getConfig().iceServers }
+                                        runCatching { iceServers = api.getIceServers() }
                                     }
                                     webRtc.createPeerConnection(iceServers)
                                     webRtc.handleRemoteOffer(sdp) { answer ->
@@ -399,9 +410,9 @@ class MainActivity : ComponentActivity() {
                     iceServers = cfg.iceServers
                     serverVersion = cfg.version
                     addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                    if (cfg.version.isNotBlank() && cfg.version != "2.2.1") {
-                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.2.1)"
-                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.2.1")
+                    if (cfg.version.isNotBlank() && cfg.version != "2.2.2") {
+                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.2.2)"
+                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.2.2")
                         android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }.onFailure { err ->
@@ -821,7 +832,7 @@ class MainActivity : ComponentActivity() {
                                     callConnectionState = "checking"
                                     addDevLog("VPN Relay retry started...")
                                     if (iceServers.isEmpty()) {
-                                        runCatching { iceServers = api.getConfig().iceServers }
+                                        runCatching { iceServers = api.getIceServers() }
                                     }
                                     webRtc.createPeerConnection(iceServers, relayOnly = true)
                                     webRtc.createOffer { sdp ->
@@ -848,6 +859,39 @@ class MainActivity : ComponentActivity() {
                                 )
                                 endCallCleanup()
                             }
+                        )
+                    }
+
+                    if (updateAvailableVersion != null && updateApkUrl != null) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { if (!forceUpdate) updateAvailableVersion = null },
+                            title = { androidx.compose.material3.Text("Yangi versiya: v$updateAvailableVersion") },
+                            text = {
+                                androidx.compose.material3.Text(
+                                    "PulseLink ilovasining yangi versiyasi mavjud. Eski ma'lumotlar saqlangan holda yangilashni xohlaysizmi?"
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    AppUpdater.downloadAndInstall(
+                                        this@MainActivity,
+                                        updateApkUrl!!,
+                                        updateAvailableVersion!!
+                                    )
+                                    if (!forceUpdate) updateAvailableVersion = null
+                                }) {
+                                    androidx.compose.material3.Text("Yangilash")
+                                }
+                            },
+                            dismissButton = if (!forceUpdate) {
+                                {
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        updateAvailableVersion = null
+                                    }) {
+                                        androidx.compose.material3.Text("Keyinroq")
+                                    }
+                                }
+                            } else null
                         )
                     }
                 }

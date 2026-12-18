@@ -65,9 +65,23 @@ export const ApiController = {
     try {
       const cfg = await request<ServerConfig>('/api/config', {}, null);
       store.dispatch(setServerConfig(cfg));
+      if (store.getState().auth.token) {
+        this.fetchIceServers().catch(() => {});
+      }
       return cfg;
     } catch {
       return null;
+    }
+  },
+
+  async fetchIceServers(): Promise<void> {
+    try {
+      const data = await request<{ iceServers?: ServerConfig['iceServers'] }>('/api/ice-servers');
+      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        store.dispatch(setIceServers(data.iceServers));
+      }
+    } catch {
+      // Keep default STUN fallback if unavailable
     }
   },
 
@@ -82,7 +96,7 @@ export const ApiController = {
         return false;
       }
       store.dispatch(setUser(me));
-      await this.refreshLists();
+      await Promise.all([this.refreshLists(), this.fetchIceServers()]);
       return true;
     } catch {
       store.dispatch(logout());
@@ -105,6 +119,7 @@ export const ApiController = {
         null
       );
       store.dispatch(setSession(data));
+      this.fetchIceServers().catch(() => {});
       this.refreshLists().catch(() => {});
     } catch (err: unknown) {
       store.dispatch(setAuthError(err instanceof Error ? err.message : 'Xatolik'));
@@ -120,6 +135,7 @@ export const ApiController = {
         null
       );
       store.dispatch(setSession(data));
+      this.fetchIceServers().catch(() => {});
       this.refreshLists().catch(() => {});
     } catch (err: unknown) {
       store.dispatch(setAuthError(err instanceof Error ? err.message : 'Xatolik'));
@@ -135,6 +151,7 @@ export const ApiController = {
         null
       );
       store.dispatch(setSession(data));
+      this.fetchIceServers().catch(() => {});
       this.refreshLists().catch(() => {});
     } catch (err: unknown) {
       store.dispatch(setAuthError(err instanceof Error ? err.message : 'Google Auth xatolik'));

@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.net.URLEncoder
 
 class ApiClient(private var baseUrl: String) {
     private val client = OkHttpClient()
@@ -50,10 +51,24 @@ class ApiClient(private var baseUrl: String) {
             googleClientId = obj.optString("googleClientId", ""),
             database = obj.optString("database", "MySQL/MariaDB"),
             iceServers = iceList,
-            version = obj.optString("version", "2.2.1"),
-            minAndroidVersion = obj.optString("minAndroidVersion", "2.2.1"),
-            latestApkUrl = obj.optString("latestApkUrl", "https://github.com/dior4003/Pulselink/releases/latest")
+            version = obj.optString("version", "2.2.2"),
+            minAndroidVersion = obj.optString("minAndroidVersion", "2.2.2"),
+            latestApkUrl = obj.optString("latestApkUrl", "https://github.com/dior4003/Pulselink/releases/download/v2.2.2/pulselink-2.2.2.apk")
         )
+    }
+
+
+    suspend fun getIceServers(): List<IceServerConfig> = withContext(Dispatchers.IO) {
+        val obj = get("/api/ice-servers")
+        val arr = obj.optJSONArray("iceServers") ?: return@withContext emptyList()
+        List(arr.length()) { i ->
+            val item = arr.getJSONObject(i)
+            IceServerConfig(
+                urls = item.getString("urls"),
+                username = item.optString("username").takeIf { it.isNotEmpty() },
+                credential = item.optString("credential").takeIf { it.isNotEmpty() }
+            )
+        }
     }
 
     suspend fun login(identifier: String, password: String): AuthResult = withContext(Dispatchers.IO) {
@@ -125,7 +140,8 @@ class ApiClient(private var baseUrl: String) {
     }
 
     suspend fun getUsers(query: String = ""): List<UserProfile> = withContext(Dispatchers.IO) {
-        val arr = get("/api/users?q=$query").getJSONArray("users")
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val arr = get("/api/users?q=$encoded").getJSONArray("users")
         List(arr.length()) { i -> parseUser(arr.getJSONObject(i)) }
     }
 

@@ -5,7 +5,17 @@ const { isOnline, sendToUser } = require('./SocketController');
 const FriendController = {
   async list(req, res) {
     const data = await FriendModel.listForUser(req.user.id);
-    const mapPeerOnline = (arr) => arr.map((x) => ({ ...x, peer: { ...x.peer, online: isOnline(x.peer.id) } }));
+    const toPublicPeer = (peer) => peer ? ({
+      id: peer.id,
+      username: peer.username || '',
+      displayName: peer.displayName,
+      bio: peer.bio || '',
+      avatarColor: peer.avatarColor || '#6366F1',
+      avatarUrl: peer.avatarUrl || null,
+      lastSeen: peer.lastSeen,
+      online: isOnline(peer.id),
+    }) : null;
+    const mapPeerOnline = (arr) => arr.map((x) => ({ ...x, peer: toPublicPeer(x.peer) }));
     res.json({
       friends: mapPeerOnline(data.friends),
       incomingRequests: mapPeerOnline(data.incomingRequests),
@@ -24,7 +34,17 @@ const FriendController = {
       if (!target) return res.status(404).json({ error: 'Foydalanuvchi topilmadi' });
       const result = await FriendModel.sendRequest(req.user.id, target.id);
       sendToUser(target.id, 'friend:update', { fromUserId: req.user.id });
-      res.status(201).json({ ...result, target });
+      res.status(201).json({
+        ...result,
+        target: {
+          id: target.id,
+          username: target.username || '',
+          displayName: target.displayName,
+          bio: target.bio || '',
+          avatarColor: target.avatarColor || '#6366F1',
+          avatarUrl: target.avatarUrl || null,
+        },
+      });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }

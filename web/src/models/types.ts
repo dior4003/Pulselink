@@ -99,5 +99,5 @@ export interface ServerConfig {
   latestApkUrl?: string;
   googleClientId: string;
   database: string;
-  iceServers: IceServerConfig[];
+  iceServers?: IceServerConfig[];
 }

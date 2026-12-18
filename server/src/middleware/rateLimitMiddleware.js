@@ -1,5 +1,14 @@
 const authHits = new Map();
 
+// Clean up expired IP entries every 5 minutes to prevent unbounded memory growth
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of authHits.entries()) {
+    if (now > entry.resetAt) authHits.delete(ip);
+  }
+}, 5 * 60 * 1000);
+if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+
 function authRateLimit(req, res, next) {
   const ip = req.ip || 'unknown';
   const now = Date.now();

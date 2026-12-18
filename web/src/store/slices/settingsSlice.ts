@@ -1,7 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { IceServerConfig, NotificationItem } from '../../models/types';
 
-export const APP_VERSION = '2.2.1';
+export const APP_VERSION = '2.2.2';
 export const PRODUCTION_SERVER_URL = 'https://pulselink.up.railway.app';
 
 function defaultServerUrl(): string {
@@ -110,12 +110,14 @@ const settingsSlice = createSlice({
         latestApkUrl?: string;
         googleClientId: string;
         database: string;
-        iceServers: IceServerConfig[];
+        iceServers?: IceServerConfig[];
       }>
     ) {
       state.googleClientId = action.payload.googleClientId;
       state.dbEngine = action.payload.database;
-      state.iceServers = action.payload.iceServers;
+      if (Array.isArray(action.payload.iceServers) && action.payload.iceServers.length > 0) {
+        state.iceServers = action.payload.iceServers;
+      }
       if (action.payload.version) {
         state.serverVersion = action.payload.version;
         state.versionMismatch = action.payload.version !== APP_VERSION;
@@ -125,6 +127,11 @@ const settingsSlice = createSlice({
       }
       if (action.payload.latestApkUrl) {
         state.latestApkUrl = action.payload.latestApkUrl;
+      }
+    },
+    setIceServers(state, action: PayloadAction<IceServerConfig[]>) {
+      if (Array.isArray(action.payload) && action.payload.length > 0) {
+        state.iceServers = action.payload;
       }
     },
     addDevLog(state, action: PayloadAction<string>) {
@@ -155,6 +162,7 @@ export const {
   setWsConnected,
   setPingMs,
   setServerConfig,
+  setIceServers,
   addDevLog,
   showToast,
   addNotification,

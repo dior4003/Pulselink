@@ -9,6 +9,26 @@ function normalizePhone(phone) {
   return cleaned || null;
 }
 
+function isSafeAvatarUrl(url) {
+  if (!url) return true;
+  const u = String(url).trim();
+  return u.startsWith('https://') || u.startsWith('http://') || u.startsWith('/uploads/');
+}
+
+function mapPublicUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    username: row.username || '',
+    displayName: row.display_name,
+    bio: row.bio || '',
+    avatarColor: row.avatar_color || '#6366F1',
+    avatarUrl: row.avatar_url || null,
+    createdAt: row.created_at,
+    lastSeen: row.last_seen,
+  };
+}
+
 function mapUser(row) {
   if (!row) return null;
   return {
@@ -132,6 +152,9 @@ const UserModel = {
     }
     if (typeof updates.avatarUrl === 'string') {
       const cleanUrl = updates.avatarUrl.trim();
+      if (cleanUrl && !isSafeAvatarUrl(cleanUrl)) {
+        throw new Error('Noto‘g‘ri rasm havolasi (faqat https://, http:// yoki /uploads/ ruxsat etiladi)');
+      }
       fields.push('avatar_url = ?');
       values.push(cleanUrl || null);
     }
@@ -158,11 +181,24 @@ const UserModel = {
 
   async verifyAndConsumeResetCode(userId, code) {
     const [rows] = await getPool().query(
-      `SELECT * FROM password_resets WHERE user_id = ? AND code = ? AND used = 0 AND expires_at > NOW() LIMIT 1`,
-      [userId, String(code).trim()]
+      `SELECT * FROM password_resets WHERE user_id = ? AND used = 0 AND expires_at > NOW() ORDER BY created_at DESC LIMIT 1`,
+      [userId]
     );
     if (!rows.length) return false;
-    await getPool().query(`UPDATE password_resets SET used = 1 WHERE id = ?`, [rows[0].id]);
+    const rec = rows[0];
+    if (Number(rec.attempts || 0) >= 5) {
+      await getPool().query(`UPDATE password_resets SET used = 1 WHERE id = ?`, [rec.id]);
+      return false;
+    }
+    if (String(rec.code) !== String(code).trim()) {
+      const nextAttempts = Number(rec.attempts || 0) + 1;
+      await getPool().query(
+        `UPDATE password_resets SET attempts = ?, used = ? WHERE id = ?`,
+        [nextAttempts, nextAttempts >= 5 ? 1 : 0, rec.id]
+      );
+      return false;
+    }
+    await getPool().query(`UPDATE password_resets SET used = 1 WHERE id = ?`, [rec.id]);
     return true;
   },
 
@@ -179,8 +215,8 @@ const UserModel = {
        ORDER BY display_name ASC`,
       [excludeId, q, q, q, q]
     );
-    return rows.map(mapUser);
+    return rows.map(mapPublicUser);
   },
 };
 
-module.exports = { UserModel, mapUser, normalizePhone };
+module.exports = { UserModel, mapUser, mapPublicUser, normalizePhone, isSafeAvatarUrl };

@@ -21,3 +21,7 @@ android/.idea/
 Thumbs.db
 .vscode/
 
+# Signing keystores (NEVER commit)
+*.jks
+*.keystore
+*.b64

@@ -1,9 +1,23 @@
 package com.pulselink.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
 
 class SessionManager(context: Context) {
-    private val prefs = context.getSharedPreferences("pulselink_prefs", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = runCatching {
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        EncryptedSharedPreferences.create(
+            "pulselink_secure_prefs",
+            masterKeyAlias,
+            context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }.getOrElse {
+        context.getSharedPreferences("pulselink_prefs", Context.MODE_PRIVATE)
+    }
 
     var token: String
         get() = prefs.getString("token", "") ?: ""

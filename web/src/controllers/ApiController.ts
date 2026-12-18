@@ -14,7 +14,7 @@ import {
   setPeerMessages,
   setUsers,
 } from '../store/slices/chatSlice';
-import { addDevLog, setServerConfig } from '../store/slices/settingsSlice';
+import { addDevLog, setServerConfig, setIceServers } from '../store/slices/settingsSlice';
 import {
   CallRecord,
   ChatMessage,

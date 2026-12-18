@@ -8,6 +8,7 @@ import {
 import {
   resetCallState,
   setActiveCallId,
+  setCallConnectionState,
   setIncomingCall,
   setOnHold,
   setPeerOnHold,

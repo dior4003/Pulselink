@@ -74,7 +74,7 @@ class SocketManager {
         return;
       }
       const { event, data } = parsed;
-      if (event !== 'pong') store.dispatch(addDevLog(`WS <- ${event}`));
+      if (event !== 'pong' && event !== 'call:audio-chunk') store.dispatch(addDevLog(`WS <- ${event}`));
 
       switch (event) {
         case 'pong':
@@ -156,6 +156,8 @@ class SocketManager {
           if (Boolean(data.active)) {
             store.dispatch(addDevLog('WSS Audio Relay: qarshi tomon yoqdi -> ulanilmoqda'));
             store.dispatch(setCallConnectionState('connected'));
+            WssAudioRelay.setLogger((m) => store.dispatch(addDevLog(m)));
+            WebRtcController.setMicEnabled(false);
             WssAudioRelay.start((pcm, sr) => {
               this.send('call:audio-chunk', {
                 targetId: active.peer.id,
@@ -261,7 +263,7 @@ class SocketManager {
 
   send(event: string, data: unknown) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      if (event !== 'ping') store.dispatch(addDevLog(`WS -> ${event}`));
+      if (event !== 'ping' && event !== 'call:audio-chunk') store.dispatch(addDevLog(`WS -> ${event}`));
       this.ws.send(JSON.stringify({ event, data }));
     }
   }
@@ -307,6 +309,8 @@ class SocketManager {
       callId: activeCall.callId,
       active: true,
     });
+    WssAudioRelay.setLogger((m) => store.dispatch(addDevLog(m)));
+    WebRtcController.setMicEnabled(false);
     await WssAudioRelay.start((pcm, sr) => {
       this.send('call:audio-chunk', {
         targetId: activeCall.peer.id,

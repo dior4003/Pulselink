@@ -51,9 +51,9 @@ class ApiClient(private var baseUrl: String) {
             googleClientId = obj.optString("googleClientId", ""),
             database = obj.optString("database", "MySQL/MariaDB"),
             iceServers = iceList,
-            version = obj.optString("version", "2.4.0"),
-            minAndroidVersion = obj.optString("minAndroidVersion", "2.4.0"),
-            latestApkUrl = obj.optString("latestApkUrl", "https://github.com/dior4003/Pulselink/releases/download/v2.4.0/pulselink-2.4.0.apk")
+            version = obj.optString("version", "2.4.1"),
+            minAndroidVersion = obj.optString("minAndroidVersion", "2.4.1"),
+            latestApkUrl = obj.optString("latestApkUrl", "https://github.com/dior4003/Pulselink/releases/download/v2.4.1/pulselink-2.4.1.apk")
         )
     }
 

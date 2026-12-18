@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.4.0") }
+            var serverVersion by remember { mutableStateOf("2.4.1") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
@@ -314,7 +314,7 @@ class MainActivity : ComponentActivity() {
                     onEvent = { event, data ->
                         scope.launch {
                             runCatching {
-                            addDevLog("WS <- $event")
+                            if (event != "call:audio-chunk") addDevLog("WS <- $event")
                             when (event) {
                                 "chat:message" -> {
                                     val msg = ApiClient.parseMessage(data)
@@ -475,6 +475,7 @@ class MainActivity : ComponentActivity() {
                                     if (data.optBoolean("active", false)) {
                                         addDevLog("WSS Audio Relay: qarshi tomon yoqdi")
                                         callConnectionState = "connected"
+                                        webRtc.setAudioEnabled(false)
                                         wssRelay.start()
                                     } else {
                                         wssRelay.stop()
@@ -936,6 +937,7 @@ class MainActivity : ComponentActivity() {
                                             .put("callId", cId)
                                             .put("active", true)
                                     )
+                                    webRtc.setAudioEnabled(false)
                                     wssRelay.start()
                                 }
                             },

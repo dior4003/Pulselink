@@ -235,6 +235,12 @@ class WebRtcManager {
     });
   }
 
+  setMicEnabled(enabled: boolean) {
+    this.localStream?.getAudioTracks().forEach((t) => {
+      t.enabled = enabled;
+    });
+  }
+
   async toggleScreenShare() {
     if (!this.pc || !this.localStream) return;
     const isSharing = store.getState().call.screenSharing;

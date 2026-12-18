@@ -24,6 +24,7 @@ import com.pulselink.app.ui.screens.*
 import com.pulselink.app.ui.theme.PulseLinkTheme
 import com.pulselink.app.update.AppUpdater
 import com.pulselink.app.webrtc.WebRtcManager
+import com.pulselink.app.webrtc.WssAudioRelay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -131,7 +132,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.3.1") }
+            var serverVersion by remember { mutableStateOf("2.4.0") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
@@ -191,6 +192,7 @@ class MainActivity : ComponentActivity() {
 
             val signalingRef = remember { arrayOfNulls<SignalingClient>(1) }
             val webRtcRef = remember { arrayOfNulls<WebRtcManager>(1) }
+            val wssRelayRef = remember { arrayOfNulls<WssAudioRelay>(1) }
             val activeCallPeerIdRef = remember { arrayOfNulls<String>(1) }
             val activeCallIdRef = remember { arrayOfNulls<String>(1) }
             val pendingRemoteVideoTrackRef = remember { arrayOfNulls<VideoTrack>(1) }
@@ -208,6 +210,7 @@ class MainActivity : ComponentActivity() {
             fun endCallCleanup() {
                 stopRingtone()
                 stopRingback()
+                wssRelayRef[0]?.stop()
                 webRtcRef[0]?.close()
                 incomingCaller = null
                 incomingCallId = null
@@ -277,6 +280,27 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 ).also { webRtcRef[0] = it }
+            }
+
+            val wssRelay = remember {
+                WssAudioRelay(
+                    context = this,
+                    onChunk = { pcm, sr ->
+                        val targetId = activeCallPeerIdRef[0] ?: activeCallPeer?.id ?: return@WssAudioRelay
+                        val cId = activeCallIdRef[0] ?: activeCallId ?: return@WssAudioRelay
+                        signalingRef[0]?.send(
+                            "call:audio-chunk",
+                            JSONObject()
+                                .put("targetId", targetId)
+                                .put("callId", cId)
+                                .put("pcm", pcm)
+                                .put("sampleRate", sr)
+                        )
+                    },
+                    onLog = { line ->
+                        scope.launch { addDevLog(line) }
+                    }
+                ).also { wssRelayRef[0] = it }
             }
 
             val signaling = remember {
@@ -446,6 +470,19 @@ class MainActivity : ComponentActivity() {
                                     if (candStr.isNotEmpty()) {
                                         webRtc.addIceCandidate(IceCandidate(sdpMid, sdpMLineIndex, candStr))
                                     }
+                                }
+                                "call:wss-relay" -> {
+                                    if (data.optBoolean("active", false)) {
+                                        addDevLog("WSS Audio Relay: qarshi tomon yoqdi")
+                                        callConnectionState = "connected"
+                                        wssRelay.start()
+                                    } else {
+                                        wssRelay.stop()
+                                    }
+                                }
+                                "call:audio-chunk" -> {
+                                    val pcm = data.optString("pcm", "")
+                                    if (pcm.isNotEmpty()) wssRelay.playChunk(pcm)
                                 }
                                 "call:rejected", "call:timeout", "call:unavailable", "call:hangup" -> endCallCleanup()
                             }
@@ -883,10 +920,25 @@ class MainActivity : ComponentActivity() {
                                     runCatching { track.addSink(view) }
                                 }
                             },
-                            onToggleMic = { webRtc.setAudioEnabled(it) },
+                            onToggleMic = { webRtc.setAudioEnabled(it); wssRelay.setMicEnabled(it) },
                             onToggleCam = { webRtc.setVideoEnabled(it) },
-                            onToggleSpeaker = { webRtc.setSpeakerphone(it) },
+                            onToggleSpeaker = { webRtc.setSpeakerphone(it); wssRelay.setSpeakerphone(it) },
                             onSwitchCamera = { webRtc.switchCamera() },
+                            onStartWssAudio = {
+                                val targetId = activeCallPeerIdRef[0] ?: callPeer.id
+                                val cId = activeCallIdRef[0] ?: activeCallId
+                                if (cId != null) {
+                                    callConnectionState = "connected"
+                                    signalingRef[0]?.send(
+                                        "call:wss-relay",
+                                        JSONObject()
+                                            .put("targetId", targetId)
+                                            .put("callId", cId)
+                                            .put("active", true)
+                                    )
+                                    wssRelay.start()
+                                }
+                            },
                             onRetryRelay = {
                                 scope.launch {
                                     callConnectionState = "checking"

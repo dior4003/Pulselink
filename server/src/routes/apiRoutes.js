@@ -32,8 +32,9 @@ function getIceServers() {
     const meteredUrl = urls.find((u) => u.toLowerCase().includes('relay.metered.ca'));
     if (meteredUrl) {
       const host = meteredUrl.replace(/^turns?:/i, '').split(':')[0].split('?')[0];
-      // Clean 2-endpoint set prevents 20+ duplicate relay candidates flooding signaling over VPN
-      addTurn(`turn:${host}:443?transport=tcp`);
+      // VPN-resilient 3-transport set: UDP/80, TCP/80, and TLS/443 (works across V2Ray, WireGuard, OpenVPN, CGNAT)
+      addTurn(`turn:${host}:80`);
+      addTurn(`turn:${host}:80?transport=tcp`);
       addTurn(`turns:${host}:443?transport=tcp`);
     } else {
       urls.forEach((url) => addTurn(url));

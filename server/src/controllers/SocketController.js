@@ -122,7 +122,7 @@ function attachWebSocket(wss) {
         ws.rateWindow = { count: 0, resetAt: now + 10000 };
       }
       ws.rateWindow.count += 1;
-      if (ws.rateWindow.count > 120) {
+      if (ws.rateWindow.count > 350) {
         return ws.send(JSON.stringify({ event: 'error', data: { message: 'Juda ko‘p so‘rov' } }));
       }
 
@@ -258,6 +258,8 @@ function attachWebSocket(wss) {
         case 'call:answer':
         case 'call:ice':
         case 'call:hold':
+        case 'call:wss-relay':
+        case 'call:audio-chunk':
           if (data.callId && data.targetId && isAuthorizedCallPeer(data.callId, user.id, data.targetId)) {
             sendToUser(data.targetId, event, { ...data, fromId: user.id });
           }

@@ -135,6 +135,15 @@ export const CallScreen: React.FC = () => {
         </button>
 
         <button
+          className="call-icon-btn"
+          onClick={() => SocketController.activateWssAudioRelay()}
+          title="WSS Audio (VPN)"
+        >
+          <span>🛡</span>
+          <small>WSS</small>
+        </button>
+
+        <button
           className={`call-icon-btn ${call.onHold ? 'active' : ''}`}
           onClick={() => SocketController.toggleHold()}
           title={call.onHold ? 'Davom etish' : 'Kutish'}

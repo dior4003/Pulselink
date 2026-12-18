@@ -54,7 +54,7 @@ data class ServerConfig(
     val googleClientId: String,
     val database: String,
     val iceServers: List<IceServerConfig>,
-    val version: String = "2.3.1",
-    val minAndroidVersion: String = "2.3.1",
+    val version: String = "2.4.0",
+    val minAndroidVersion: String = "2.4.0",
     val latestApkUrl: String = "https://github.com/dior4003/Pulselink/releases/latest"
 )

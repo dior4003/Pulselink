@@ -117,7 +117,8 @@ class WebRtcManager(
                 if ((lower.startsWith("turns:") || lower.startsWith("turn:")) && lower.contains("relay.metered.ca")) {
                     if (!addedMetered) {
                         val host = cfg.urls.substringAfter("://").substringAfter("turns:").substringAfter("turn:").substringBefore(":").substringBefore("?")
-                        addServer("turn:$host:443?transport=tcp", cfg.username, cfg.credential)
+                        addServer("turn:$host:80", cfg.username, cfg.credential)
+                        addServer("turn:$host:80?transport=tcp", cfg.username, cfg.credential)
                         addServer("turns:$host:443?transport=tcp", cfg.username, cfg.credential)
                         addedMetered = true
                     }
@@ -238,7 +239,7 @@ class WebRtcManager(
             }
         }
         statsRunnable = r
-        mainHandler.postDelayed(r, 3000L)
+        mainHandler.postDelayed(r, 5000L)
     }
 
     private fun stopAdaptiveStatsLoop() {
@@ -277,6 +278,13 @@ class WebRtcManager(
             override fun onIceCandidate(candidate: IceCandidate) {
                 onLog("ICE out: ${describeCandidate(candidate.sdp)}")
                 runCatching { onIceCandidate(candidate) }
+            }
+
+            override fun onIceCandidateError(event: IceCandidateErrorEvent?) {
+                if (event != null) {
+                    val shortUrl = event.url.substringBefore("?")
+                    onLog("ICE ERR ${event.errorCode}: ${event.errorText} ($shortUrl)")
+                }
             }
 
             override fun onTrack(transceiver: RtpTransceiver?) {

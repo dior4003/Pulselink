@@ -16,6 +16,7 @@ import {
 import { addDevLog, setPingMs, setWsConnected } from '../store/slices/settingsSlice';
 import { ApiController } from './ApiController';
 import { WebRtcController } from './WebRtcController';
+import { WssAudioRelay } from './WssAudioRelay';
 import { NotificationController } from './NotificationController';
 import { UserProfile } from '../models/types';
 
@@ -148,6 +149,31 @@ class SocketManager {
           );
           break;
         }
+        case 'call:wss-relay': {
+          const active = store.getState().call.activeCall;
+          if (!active || !active.callId) return;
+          if (Boolean(data.active)) {
+            store.dispatch(addDevLog('WSS Audio Relay: qarshi tomon yoqdi -> ulanilmoqda'));
+            store.dispatch(setCallConnectionState('connected'));
+            WssAudioRelay.start((pcm, sr) => {
+              this.send('call:audio-chunk', {
+                targetId: active.peer.id,
+                callId: active.callId,
+                pcm,
+                sampleRate: sr,
+              });
+            }).catch(() => {});
+          } else {
+            WssAudioRelay.stop();
+          }
+          break;
+        }
+        case 'call:audio-chunk': {
+          if (data.pcm) {
+            WssAudioRelay.playChunk(String(data.pcm), Number(data.sampleRate) || 8000);
+          }
+          break;
+        }
         case 'call:hold':
           store.dispatch(setPeerOnHold(Boolean(data.onHold)));
           break;
@@ -223,7 +249,8 @@ class SocketManager {
           if (data.reason) {
             NotificationController.notify('Qo‘ng‘iroq yakunlandi', String(data.reason));
           }
-          WebRtcController.close();
+          WssAudioRelay.stop();
+    WebRtcController.close();
           store.dispatch(resetCallState());
           ApiController.refreshLists().catch(() => {});
           break;
@@ -269,6 +296,28 @@ class SocketManager {
     this.send('call:hold', { callId: activeCall.callId, targetId: activeCall.peer.id, onHold: next });
   }
 
+  async activateWssAudioRelay() {
+    const { activeCall } = store.getState().call;
+    if (!activeCall || !activeCall.callId) return;
+    store.dispatch(addDevLog('WSS Audio Relay (VPN): yoqildi (TCP/TLS 443)'));
+    store.dispatch(setCallConnectionState('connected'));
+    this.send('call:wss-relay', {
+      targetId: activeCall.peer.id,
+      callId: activeCall.callId,
+      active: true,
+    });
+    await WssAudioRelay.start((pcm, sr) => {
+      this.send('call:audio-chunk', {
+        targetId: activeCall.peer.id,
+        callId: activeCall.callId,
+        pcm,
+        sampleRate: sr,
+      });
+    }).catch((err) => {
+      store.dispatch(addDevLog(`WSS Audio ERR: ${err instanceof Error ? err.message : 'err'}`));
+    });
+  }
+
   async restartIce() {
     const now = Date.now();
     if (now - this.lastIceRestartAt < 5000) return;
@@ -295,6 +344,7 @@ class SocketManager {
     if (active) {
       this.send('call:hangup', { callId: active.callId, targetId: active.peer.id });
     }
+    WssAudioRelay.stop();
     WebRtcController.close();
     store.dispatch(resetCallState());
     ApiController.refreshLists().catch(() => {});

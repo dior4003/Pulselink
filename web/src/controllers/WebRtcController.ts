@@ -41,6 +41,7 @@ function patchOpusSdp(sdp?: string): string | undefined {
 
 class WebRtcManager {
   private goodTicks = 0;
+  private connectedAt = 0;
   private currentQuality: QualityMode = 'HD';
   private pc: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
@@ -97,6 +98,14 @@ class WebRtcManager {
       }
     };
 
+    pc.onicecandidateerror = (ev) => {
+      const e = ev as RTCPeerConnectionIceErrorEvent;
+      if (e.errorCode) {
+        const shortUrl = (e.url || '').split('?')[0];
+        store.dispatch(addDevLog(`ICE ERR ${e.errorCode}: ${e.errorText} (${shortUrl})`));
+      }
+    };
+
     pc.ontrack = (ev) => {
       if (!this.remoteStream) this.remoteStream = new MediaStream();
       ev.streams[0]?.getTracks().forEach((t) => {
@@ -123,6 +132,7 @@ class WebRtcManager {
           }
         }, 12000);
       } else if (st === 'connected') {
+        this.connectedAt = Date.now();
         if (this.disconnectTimer !== null) {
           window.clearTimeout(this.disconnectTimer);
           this.disconnectTimer = null;
@@ -318,6 +328,7 @@ class WebRtcManager {
         });
         if (rttMs !== null) {
           store.dispatch(setRttMs(rttMs));
+          if (this.connectedAt > 0 && Date.now() - this.connectedAt < 5000) return;
           const cur = this.currentQuality;
           if (rttMs > 650 || lossPct > 12) {
             this.goodTicks = 0;

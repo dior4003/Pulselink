@@ -1,7 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { IceServerConfig, NotificationItem } from '../../models/types';
 
-export const APP_VERSION = '2.3.1';
+export const APP_VERSION = '2.4.0';
 export const PRODUCTION_SERVER_URL = 'https://pulselink.up.railway.app';
 
 function defaultServerUrl(): string {
@@ -52,7 +52,7 @@ const savedBrowserAlerts =
 const initialState: SettingsState = {
   serverUrl: defaultServerUrl(),
   darkTheme: savedTheme !== 'light',
-  language: (typeof localStorage !== 'undefined' && (localStorage.getItem('pulselink_lang') === 'ru' || localStorage.getItem('pulselink_lang') === 'en')) ? (localStorage.getItem('pulselink_lang') as 'ru' | 'en') : 'uz',
+  language: typeof localStorage !== 'undefined' && (localStorage.getItem('pulselink_lang') === 'ru' || localStorage.getItem('pulselink_lang') === 'en') ? (localStorage.getItem('pulselink_lang') as 'ru' | 'en') : 'uz',
   devMode: false,
   wsConnected: false,
   pingMs: null,

@@ -113,6 +113,7 @@ fun ActiveCallScreen(
     onToggleSpeaker: (Boolean) -> Unit,
     onSwitchCamera: () -> Unit,
     onRetryRelay: () -> Unit = {},
+    onStartWssAudio: () -> Unit = {},
     onHangup: () -> Unit
 ) {
     var micEnabled by remember { mutableStateOf(true) }
@@ -188,6 +189,11 @@ fun ActiveCallScreen(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    if (connectionState.lowercase() in listOf("connecting", "checking", "failed")) {
+                        TextButton(onClick = onStartWssAudio, contentPadding = PaddingValues(0.dp)) {
+                            Text("WSS Audio (VPN)", color = EmeraldAccept, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (connectionState.lowercase() == "failed") {
                         TextButton(onClick = onRetryRelay, contentPadding = PaddingValues(0.dp)) {
                             Text("VPN Relay bilan qayta ulash", color = NeonCyan, fontSize = 11.sp)
@@ -204,6 +210,14 @@ fun ActiveCallScreen(
                 UserAvatar(peer.displayName, peer.avatarColor, online = true, size = 104.dp, avatarUrl = avatarUrl)
                 Text(peer.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(statusWithTimer, color = statusColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (connectionState.lowercase() in listOf("connecting", "checking", "failed")) {
+                    Button(
+                        onClick = onStartWssAudio,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccept)
+                    ) {
+                        Text("WSS Audio (VPN)", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (connectionState.lowercase() == "failed") {
                     OutlinedButton(onClick = onRetryRelay) {
                         Text("VPN Relay bilan qayta ulash", color = NeonCyan)

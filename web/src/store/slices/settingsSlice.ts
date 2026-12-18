@@ -52,6 +52,7 @@ const savedBrowserAlerts =
 const initialState: SettingsState = {
   serverUrl: defaultServerUrl(),
   darkTheme: savedTheme !== 'light',
+  language: (typeof localStorage !== 'undefined' && (localStorage.getItem('pulselink_lang') === 'ru' || localStorage.getItem('pulselink_lang') === 'en')) ? (localStorage.getItem('pulselink_lang') as 'ru' | 'en') : 'uz',
   devMode: false,
   wsConnected: false,
   pingMs: null,

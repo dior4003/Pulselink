@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +82,13 @@ fun IncomingCallDialog(
     }
 }
 
+private fun formatDurationTimer(totalSec: Int): String {
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}
+
 private fun formatCallState(state: String): Pair<String, Color> = when (state.lowercase()) {
     "connected" -> "Ulandi" to EmeraldAccept
     "checking" -> "ICE tekshirilmoqda..." to NeonCyan
@@ -114,6 +122,17 @@ fun ActiveCallScreen(
     var localView by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
     var remoteView by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
     val (statusLabel, statusColor) = formatCallState(connectionState)
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    val isConnected = connectionState.lowercase() == "connected"
+    LaunchedEffect(isConnected) {
+        if (isConnected) {
+            while (true) {
+                delay(1000L)
+                elapsedSec += 1
+            }
+        }
+    }
+    val statusWithTimer = if (isConnected || elapsedSec > 0) "$statusLabel • ${formatDurationTimer(elapsedSec)}" else statusLabel
 
     DisposableEffect(Unit) {
         onDispose {
@@ -164,7 +183,7 @@ fun ActiveCallScreen(
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(
-                        text = statusLabel,
+                        text = statusWithTimer,
                         color = statusColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -184,7 +203,7 @@ fun ActiveCallScreen(
             ) {
                 UserAvatar(peer.displayName, peer.avatarColor, online = true, size = 104.dp, avatarUrl = avatarUrl)
                 Text(peer.displayName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(statusLabel, color = statusColor, fontWeight = FontWeight.Medium)
+                Text(statusWithTimer, color = statusColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 if (connectionState.lowercase() == "failed") {
                     OutlinedButton(onClick = onRetryRelay) {
                         Text("VPN Relay bilan qayta ulash", color = NeonCyan)

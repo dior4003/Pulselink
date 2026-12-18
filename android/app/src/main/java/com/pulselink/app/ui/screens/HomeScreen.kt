@@ -252,34 +252,85 @@ fun HomeScreen(
                 }
 
                 2 -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(calls, key = { it.id }) { call ->
-                            val peer = call.peer ?: return@items
-                            ListItem(
-                                modifier = Modifier.clickable { onOpenChat(peer) },
-                                leadingContent = {
-                                    UserAvatar(
-                                        peer.displayName,
-                                        peer.avatarColor,
-                                        peer.online,
-                                        avatarUrl = resolveMediaUrl(peer.avatarUrl)
+                    if (calls.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                "Hozircha qo‘ng‘iroqlar yo‘q",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.sp
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(calls, key = { it.id }) { call ->
+                                val peer = call.peer ?: return@items
+                                val dir = if (call.direction == "outgoing") "Chiquvchi" else "Kiruvchi"
+                                val kind = if (call.callType == "video") "Video" else "Audio"
+                                val durText = formatCallDuration(call.durationSec)
+                                val timeText = formatCallTimestamp(call.startedAt)
+                                val statusText = translateCallStatus(call.status)
+                                val metaLine = buildString {
+                                    append("$dir • $kind")
+                                    if (durText.isNotEmpty()) append(" • $durText") else append(" • $statusText")
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenChat(peer) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
                                     )
-                                },
-                                headlineContent = {
-                                    Text(peer.displayName, fontWeight = FontWeight.Bold)
-                                },
-                                supportingContent = {
-                                    val dir = if (call.direction == "outgoing") "Chiquvchi" else "Kiruvchi"
-                                    val kind = if (call.callType == "video") "Video" else "Audio"
-                                    Text("$dir • $kind (${call.status})")
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        if (call.callType == "video") Icons.Default.Videocam else Icons.Default.Call,
-                                        contentDescription = null
+                                ) {
+                                    ListItem(
+                                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                        leadingContent = {
+                                            UserAvatar(
+                                                peer.displayName,
+                                                peer.avatarColor,
+                                                peer.online,
+                                                avatarUrl = resolveMediaUrl(peer.avatarUrl)
+                                            )
+                                        },
+                                        headlineContent = {
+                                            Text(peer.displayName, fontWeight = FontWeight.Bold)
+                                        },
+                                        supportingContent = {
+                                            Text(
+                                                metaLine,
+                                                color = if (durText.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Column(
+                                                horizontalAlignment = Alignment.End,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    if (call.callType == "video") Icons.Default.Videocam else Icons.Default.Call,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                if (timeText.isNotEmpty()) {
+                                                    Text(
+                                                        timeText,
+                                                        fontSize = 11.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
                                     )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -536,4 +587,49 @@ private fun ProfileTab(
             Text("Hisobdan chiqish", fontWeight = FontWeight.Bold)
         }
     }
+}
+
+
+private fun formatCallDuration(sec: Int): String {
+    if (sec <= 0) return ""
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}
+
+private fun formatCallTimestamp(raw: String): String {
+    if (raw.isBlank()) return ""
+    return runCatching {
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm:ss"
+        )
+        var parsed: java.util.Date? = null
+        for (pat in patterns) {
+            try {
+                val sdf = java.text.SimpleDateFormat(pat, java.util.Locale.US)
+                if (pat.endsWith("'Z'")) sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                parsed = sdf.parse(raw)
+                if (parsed != null) break
+            } catch (_: Exception) {}
+        }
+        if (parsed != null) {
+            java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(parsed)
+        } else {
+            Regex("(\\d{2}:\\d{2})").find(raw)?.value ?: raw.take(16)
+        }
+    }.getOrElse { "" }
+}
+
+private fun translateCallStatus(status: String): String = when (status.lowercase()) {
+    "ended" -> "Yakunlandi"
+    "rejected" -> "Rad etildi"
+    "missed", "timeout" -> "Javobsiz"
+    "active", "connected" -> "Faol"
+    "ringing" -> "Chaqirilmoqda"
+    "unavailable" -> "Band/Oflayn"
+    else -> status
 }

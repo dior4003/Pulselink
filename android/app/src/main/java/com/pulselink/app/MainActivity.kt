@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.2.2") }
+            var serverVersion by remember { mutableStateOf("2.2.3") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
                         dbEngine = cfg.database
                         if (api.token.isNotEmpty()) {
                             runCatching { iceServers = api.getIceServers() }
+                                .onFailure { err -> addDevLog("ICE err: ${err.message}") }
                         } else if (cfg.iceServers.isNotEmpty()) {
                             iceServers = cfg.iceServers
                         }
@@ -407,14 +408,16 @@ class MainActivity : ComponentActivity() {
                 runCatching {
                     val cfg = api.getConfig()
                     dbEngine = cfg.database
-                    iceServers = cfg.iceServers
                     serverVersion = cfg.version
-                    addDevLog("CFG ok: ICE=${cfg.iceServers.size} v=${cfg.version}")
-                    if (cfg.version.isNotBlank() && cfg.version != "2.2.2") {
-                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v2.2.2)"
-                        addDevLog("VERSION MISMATCH: server=${cfg.version} app=2.2.2")
-                        android.widget.Toast.makeText(this@MainActivity, versionMismatchMsg, android.widget.Toast.LENGTH_LONG).show()
+                    val currentVersion = BuildConfig.VERSION_NAME
+                    if (cfg.version.isNotBlank() && AppUpdater.isNewerVersion(cfg.version, currentVersion)) {
+                        updateAvailableVersion = cfg.version
+                        updateApkUrl = cfg.latestApkUrl
+                        forceUpdate = AppUpdater.isNewerVersion(cfg.minAndroidVersion, currentVersion)
+                        versionMismatchMsg = "Yangi versiya mavjud: v${cfg.version} (sizda v$currentVersion)"
+                        addDevLog("UPDATE AVAILABLE: server=${cfg.version} app=$currentVersion force=$forceUpdate")
                     }
+                    addDevLog("CFG ok: v=${cfg.version} app=$currentVersion")
                 }.onFailure { err ->
                     addDevLog("CFG err: ${err.message}")
                 }
@@ -422,6 +425,9 @@ class MainActivity : ComponentActivity() {
                     runCatching { api.getMe() }
                         .onSuccess { user ->
                             currentUser = user
+                            runCatching { iceServers = api.getIceServers() }
+                                .onSuccess { addDevLog("ICE ok: count=${iceServers.size}") }
+                                .onFailure { err -> addDevLog("ICE err: ${err.message}") }
                             signaling.connect(api.getWsUrl())
                             refreshLists()
                         }
@@ -521,7 +527,6 @@ class MainActivity : ComponentActivity() {
                                 runCatching {
                                     val cfg = api.getConfig()
                                     dbEngine = cfg.database
-                                    iceServers = cfg.iceServers
                                     if (cfg.googleClientId.isBlank()) {
                                         throw IllegalStateException("Serverda GOOGLE_CLIENT_ID sozlanmagan")
                                     }
@@ -538,6 +543,7 @@ class MainActivity : ComponentActivity() {
                                 }.onSuccess { res ->
                                     api.token = res.token
                                     session.token = res.token
+                                    refreshConfig(checkVersion = false)
                                     currentUser = res.user
                                     signaling.connect(api.getWsUrl())
                                     refreshLists()

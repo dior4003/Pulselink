@@ -368,7 +368,11 @@ export const HomeScreen: React.FC = () => {
                         {c.callType === 'video' ? '📹' : '📞'} {c.peer?.displayName || 'Noma’lum'}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        {c.direction} • {c.status} • {c.durationSec}s
+                        {c.direction === 'outgoing' ? 'Chiquvchi' : 'Kiruvchi'} • {c.callType === 'video' ? 'Video' : 'Audio'}
+                        {c.durationSec > 0
+                          ? ` • ${Math.floor(c.durationSec / 60).toString().padStart(2, '0')}:${(c.durationSec % 60).toString().padStart(2, '0')}`
+                          : ` • ${c.status === 'ended' ? 'Yakunlandi' : c.status === 'rejected' ? 'Rad etildi' : c.status === 'missed' || c.status === 'timeout' ? 'Javobsiz' : c.status}`}
+                        {c.startedAt && ` • ${new Date(c.startedAt).toLocaleString('uz-UZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
                       </div>
                     </div>
                     {c.peer && (

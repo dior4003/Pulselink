@@ -28,15 +28,16 @@ function getIceServers() {
     servers.push(turn);
   };
   if (process.env.TURN_URL) {
-    process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean).forEach((url) => {
-      addTurn(url);
-      const lower = url.toLowerCase();
-      if ((lower.startsWith('turns:') || lower.startsWith('turn:')) && lower.includes('relay.metered.ca')) {
-        const host = url.replace(/^turns?:/i, '').split(':')[0].split('?')[0];
-        addTurn(`turn:${host}:443?transport=tcp`);
-        addTurn(`turns:${host}:443?transport=tcp`);
-      }
-    });
+    const urls = process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean);
+    const meteredUrl = urls.find((u) => u.toLowerCase().includes('relay.metered.ca'));
+    if (meteredUrl) {
+      const host = meteredUrl.replace(/^turns?:/i, '').split(':')[0].split('?')[0];
+      // Clean 2-endpoint set prevents 20+ duplicate relay candidates flooding signaling over VPN
+      addTurn(`turn:${host}:443?transport=tcp`);
+      addTurn(`turns:${host}:443?transport=tcp`);
+    } else {
+      urls.forEach((url) => addTurn(url));
+    }
   }
   return servers;
 }

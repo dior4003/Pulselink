@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
             var authLoading by remember { mutableStateOf(false) }
             var wsConnected by remember { mutableStateOf(false) }
             var dbEngine by remember { mutableStateOf("MySQL/MariaDB") }
-            var serverVersion by remember { mutableStateOf("2.3.0") }
+            var serverVersion by remember { mutableStateOf("2.3.1") }
             var versionMismatchMsg by remember { mutableStateOf<String?>(null) }
             var iceServers by remember { mutableStateOf<List<IceServerConfig>>(emptyList()) }
             var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
@@ -369,11 +369,11 @@ class MainActivity : ComponentActivity() {
                                                 )
                                         )
                                     }
-                                    // Auto-switch to TURN Relay after 6s if still not connected (VPN / strict NAT)
+                                    // Auto-switch to TURN Relay after 10s if still not connected (VPN / strict NAT)
                                     scope.launch {
-                                        delay(6000L)
+                                        delay(10000L)
                                         if (activeCallIdRef[0] == cId && callConnectionState != "connected") {
-                                            addDevLog("AUTO RELAY: 6s ichida ulanmadi -> RELAY rejimiga o'tildi")
+                                            addDevLog("AUTO RELAY: 10s ichida ulanmadi -> RELAY rejimiga o'tildi")
                                             callConnectionState = "checking"
                                             if (iceServers.isEmpty()) {
                                                 runCatching { iceServers = api.getIceServers() }
@@ -405,11 +405,15 @@ class MainActivity : ComponentActivity() {
                                         SessionDescription.Type.fromCanonicalForm(sdpObj.getString("type")),
                                         sdpObj.getString("sdp")
                                     )
+                                    val shouldReset = data.optBoolean("reset", false)
                                     val relayOnly = data.optBoolean("relayOnly", false)
+                                    val isIceRestart = data.optBoolean("iceRestart", false)
                                     if (iceServers.isEmpty()) {
                                         runCatching { iceServers = api.getIceServers() }
                                     }
-                                    webRtc.createPeerConnection(iceServers, relayOnly = relayOnly)
+                                    if (shouldReset || relayOnly || (!isIceRestart && callConnectionState == "calling")) {
+                                        webRtc.createPeerConnection(iceServers, relayOnly = relayOnly)
+                                    }
                                     webRtc.handleRemoteOffer(sdp) { answer ->
                                         signalingRef[0]?.send(
                                             "call:answer",

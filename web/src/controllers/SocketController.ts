@@ -22,6 +22,7 @@ import { UserProfile } from '../models/types';
 class SocketManager {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
+  private lastIceRestartAt = 0;
   private pingTimer: number | null = null;
 
   connect() {
@@ -172,7 +173,7 @@ class SocketManager {
             const st = store.getState().call;
             if (!st.activeCall || st.activeCall.callId !== callId) return;
             if (st.connectionState === 'connected') return;
-            store.dispatch(addDevLog('AUTO RELAY: 6s ichida ulanmadi -> RELAY rejimiga o‘tilmoqda'));
+            store.dispatch(addDevLog('AUTO RELAY: 10s ichida ulanmadi -> RELAY rejimiga o‘tilmoqda'));
             WebRtcController.createPeerConnection(
               (candidate) => {
                 this.send('call:ice', { targetId: active.peer.id, callId, candidate });
@@ -184,7 +185,7 @@ class SocketManager {
             );
             const relayOffer = await WebRtcController.createOffer();
             this.send('call:offer', { targetId: active.peer.id, callId, reset: true, relayOnly: true, sdp: relayOffer });
-          }, 6000);
+          }, 10000);
           break;
         }
         case 'call:offer': {
@@ -269,11 +270,14 @@ class SocketManager {
   }
 
   async restartIce() {
+    const now = Date.now();
+    if (now - this.lastIceRestartAt < 5000) return;
+    this.lastIceRestartAt = now;
     const { activeCall } = store.getState().call;
     if (!activeCall || !activeCall.callId) return;
     const offer = await WebRtcController.createIceRestartOffer();
     if (offer) {
-      this.send('call:offer', { targetId: activeCall.peer.id, callId: activeCall.callId, sdp: offer });
+      this.send('call:offer', { targetId: activeCall.peer.id, callId: activeCall.callId, iceRestart: true, sdp: offer });
     }
   }
 

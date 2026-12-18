@@ -111,14 +111,18 @@ class WebRtcManager(
         }
 
         if (customIceServers.isNotEmpty()) {
+            var addedMetered = false
             for (cfg in customIceServers) {
-                addServer(cfg.urls, cfg.username, cfg.credential)
-                // If only TLS TURN (turns:...:443) is supplied, add plain UDP/TCP fallbacks for mobile networks
                 val lower = cfg.urls.lowercase()
                 if ((lower.startsWith("turns:") || lower.startsWith("turn:")) && lower.contains("relay.metered.ca")) {
-                    val host = cfg.urls.substringAfter("://").substringAfter("turns:").substringAfter("turn:").substringBefore(":").substringBefore("?")
-                    addServer("turn:$host:443?transport=tcp", cfg.username, cfg.credential)
-                    addServer("turns:$host:443?transport=tcp", cfg.username, cfg.credential)
+                    if (!addedMetered) {
+                        val host = cfg.urls.substringAfter("://").substringAfter("turns:").substringAfter("turn:").substringBefore(":").substringBefore("?")
+                        addServer("turn:$host:443?transport=tcp", cfg.username, cfg.credential)
+                        addServer("turns:$host:443?transport=tcp", cfg.username, cfg.credential)
+                        addedMetered = true
+                    }
+                } else {
+                    addServer(cfg.urls, cfg.username, cfg.credential)
                 }
             }
         } else {
